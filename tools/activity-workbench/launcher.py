@@ -14,6 +14,7 @@ import webbrowser
 from runtime_identity import identity
 from server import create_server
 from explanation import load_config
+from agent_explanation import configuration
 
 ROOT=Path(__file__).resolve().parent
 CLIENTS=('codex','claude','deepcode')
@@ -32,7 +33,11 @@ def databases_for(directory):return {client:directory/(client+'-activity-history
 def check_existing(port,databases,model_config=None):
     req=urllib.request.Request('http://127.0.0.1:%d/api/health'%port,headers={'X-Yukio-Workbench':'1'})
     try:
-        opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        # Health checks target a fixed loopback HTTP URL. Avoid initializing
+        # platform TLS/certificate stores on every startup or readiness poll.
+        opener=urllib.request.OpenerDirector()
+        for handler in (urllib.request.HTTPHandler(),urllib.request.HTTPDefaultErrorHandler(),urllib.request.HTTPErrorProcessor()):
+            opener.add_handler(handler)
         with opener.open(req,timeout=1) as r:raw=r.read(8193)
         if len(raw)>8192:return 'different'
         data=json.loads(raw)
@@ -53,6 +58,11 @@ def inspect(directory):
     return data
 
 def main(argv=None):
+    # Frozen Windows builds may use the system's legacy code page even when
+    # PYTHONUTF8 is set. Status text must not prevent a healthy service starting.
+    for stream in (sys.stdout,sys.stderr):
+        if callable(getattr(stream,'reconfigure',None)):
+            stream.reconfigure(encoding='utf-8',errors='backslashreplace')
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--data-dir',type=Path,default=default_directory())
     parser.add_argument('--port',type=int,default=8767)
@@ -73,8 +83,7 @@ def main(argv=None):
         if args.source_root:collector_args+=['--sessions-dir',str(args.source_root.absolute()/args.collector)]
         if args.parent_stdin:collector_args+=['--parent-stdin']
         return run_activity_collector(collector_args)
-    config_path=directory/'lan-model.json'
-    try:config=load_config(config_path) if config_path.is_file() else None
+    try:config=configuration(directory)
     except (OSError,ValueError):print('模型配置需要检查；未启动新服务。',file=sys.stderr);return 1
     existing=check_existing(args.port,databases,config)
     if existing=='same' and not args.collect:
@@ -103,7 +112,8 @@ def main(argv=None):
                 command=([sys.executable] if getattr(sys,'frozen',False) else [sys.executable,'-B',str(ROOT/'launcher.py')])
                 command+=['--data-dir',str(directory),'--collector',client,'--parent-stdin']
                 if args.source_root:command+=['--source-root',str(args.source_root.absolute())]
-                process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                process=subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.DEVNULL,
+                                         stderr=None if os.environ.get('YUKIO_DIAGNOSTICS')=='1' else subprocess.DEVNULL,
                                          creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
                 children.append(process)
             time.sleep(.25)
@@ -119,7 +129,10 @@ def main(argv=None):
             while True:time.sleep(.5)
         else:print('本机工作台和记录器已在运行，继续使用现有服务。',flush=True)
     except KeyboardInterrupt:pass
-    except (OSError,ValueError,ImportError):
+    except (OSError,ValueError,ImportError) as error:
+        if os.environ.get('YUKIO_DIAGNOSTICS')=='1':
+            import traceback
+            traceback.print_exc()
         print('无法启动；请检查端口、Python 环境或本机记录目录。已有数据未被替换。',file=sys.stderr);return 1
     finally:
         if server:server.server_close()
