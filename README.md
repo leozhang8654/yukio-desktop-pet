@@ -10,7 +10,7 @@ A Mac desktop companion that animates coding activity, explains progress and ale
 
 **English** · [简体中文](README.zh-CN.md)
 
-**[Download Mac preview](https://github.com/leo-zhang-source/yukio-desktop-pet/releases/tag/v5.4-preview.5)** · [Quick start](docs/MAC-USER-GUIDE.md) · [Online animation demo](https://is.gd/yukioapp)
+**[Download Mac preview](https://github.com/leozhang8654/yukio-desktop-pet/releases/tag/v5.4-preview.5)** · [Quick start](docs/MAC-USER-GUIDE.md) · [Online animation demo](https://is.gd/yukioapp)
 
 </div>
 
@@ -51,4 +51,4 @@ Activity records and search stay local. Enabling AI explanations sends relevant 
 
 A native **Swift / AppKit** companion with a **Python / JavaScript** activity workbench. Animations use transparent layers, localized motion and independent blinking.
 
-[What changed](docs/releases/5.4-preview.5.md) · [Usage and troubleshooting](docs/MAC-HELP.md) · [Documentation](docs/README.md) · [Source and build](docs/remediation/MAC-BUILD.md) · [Development and validation](DEVELOPMENT.md) · [Report an issue](https://github.com/leo-zhang-source/yukio-desktop-pet/issues)
+[What changed](docs/releases/5.4-preview.5.md) · [Usage and troubleshooting](docs/MAC-HELP.md) · [Documentation](docs/README.md) · [Source and build](docs/remediation/MAC-BUILD.md) · [Development and validation](DEVELOPMENT.md) · [Report an issue](https://github.com/leozhang8654/yukio-desktop-pet/issues)
