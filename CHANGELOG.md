@@ -1,3 +1,40 @@
+# Changelog / 更新记录
+
+## Mac 5.4 Preview 5 · build 66.8 — 2026-11-21
+
+- 双屏自动放牌、Claude 阻塞问题归类、工作台常驻/快速查看与原生全屏、打开对应聊天入口。
+- Fix multi-display completion signs; distinguish Claude blocking questions; add workbench display modes, native fullscreen and Open this chat.
+- [发布说明 / Release notes](docs/releases/5.4-preview.5.md) · [实际验收范围 / Validation](docs/remediation/RELEASE-54-PREVIEW5.md)。
+
+## Mac 5.4 Preview 4 · build 66 — 2026-11-13
+
+- Claude 当前进展与完成判定、旧解释覆盖新内容的修复；包含本地 64–65 修复。
+- Fix Claude completion detection and stale workbench content, including local builds 64–65.
+- [发布说明 / Release notes](docs/releases/5.4-preview.4.md)。
+
+## Mac 5.4 Preview 3 · build 63 — 2026-11-11
+
+- 汇集维护机制、聊天整理、Claude 身份、解释来源保存、Codex 短解释与 Python 3.12.16。
+- Consolidate maintenance safeguards, chat identity/navigation, saved explanation providers and Codex short explanations; update Python to 3.12.16.
+- [发布说明 / Release notes](docs/releases/5.4-preview.3.md)。
+
+## Mac 5.4 Preview 2 · build 56 — 2026-11-04
+
+- 修复首次入口、助手就绪检查、空白聊天状态，以及 Tahoe 安装窗口；同步双语首页与包内指南。
+- Fix first-launch access, assistant readiness checks, empty-chat status and the Tahoe installer; update bilingual homepage and bundled guides.
+- 完整首次使用验收仍未完成 / Full first-run acceptance remains incomplete.
+- [Release notes / 发布说明](docs/releases/5.4-preview.2.md) · [Validation / 验证记录](docs/remediation/FIRST-RUN-20261104.md).
+
+## Mac 5.4 Preview 1 · build 55 — 2026-11-03
+
+- 保留现用工作台与角色外观，改进 Codex 发现及用户自有助手解释。
+- 中英文简明指南进入 GitHub 首页、DMG 与 ZIP；更新源迁至独立签名预览通道。
+- Preserves the current workbench and characters; improves Codex discovery and user-owned assistant explanations.
+- Includes bilingual quick guides and a separate signed preview update feed.
+- [Release notes / 发布说明](docs/releases/5.4-preview.1.md) · [Validation / 验证记录](docs/remediation/RELEASE-54-PREVIEW1.md).
+
+Older entries below record their own historical branches and packages; they are not a cumulative feature list for this preview. 以下旧记录按各自分支与包理解，不代表全部功能均合入本预览版。
+
 ## 0.4.13 — Update reminders and manual downloads
 
 - Replace the stalled in-app installation interaction with an official download-page notice. Later keeps the current App running; no automatic download, exit, replacement or restart.
@@ -21,8 +58,6 @@
 - Arrange chat selection as Projects then Recent chats; work status remains a per-chat label.
 - Prevent concrete writing examples from becoming project facts and avoid repeating a local outcome in the model action excerpt.
 - Retain system-language Chinese/English, readable background explanations and existing updater protections. Windows remains optional.
-
-# Changelog / 更新记录
 
 ## 0.4.8 · Mac language and context
 

@@ -1,0 +1,19 @@
+{
+  "version": "5.4",
+  "build": "66.8",
+  "upgrade_baseline_build": "66.7",
+  "workbench_version": "0.4.17",
+  "architecture": "arm64",
+  "minimum_macos": "13.0",
+  "bundle_identifier": "local.yukio.player",
+  "update_feed": "https://raw.githubusercontent.com/leo-zhang-source/yukio-desktop-pet/main/updates/preview.xml",
+  "update_public_key": "UuIYaOS2mImMarKEoskVy22Juxl1pQeAL5s+mPnqHFg=",
+  "python": {
+    "version": "3.12.16",
+    "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261026/cpython-3.12.16%2B20261026-aarch64-apple-darwin-install_only.tar.gz",
+    "sha256": "fbf4afef53c2a6b72bb741bc06d5671a9dfaf87bd84e5aa73ac9b3d0d589f14e"
+  },
+  "release_repository": "leo-zhang-source/yukio-desktop-pet",
+  "release_channel": "preview",
+  "release_tag": "v5.4-preview.5"
+}

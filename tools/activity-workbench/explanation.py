@@ -4,6 +4,7 @@ The model rephrases fixed-rule observations. Its output is not a state update or
 verified fact. Structure and references are validated, not semantic truth.
 """
 from collections import OrderedDict, deque
+from copy import deepcopy
 import hashlib
 import ipaddress
 import json
@@ -20,7 +21,7 @@ from plain_language import plain_words
 from localization import current_language
 from localization import english_text
 
-VERSION = 14
+VERSION = 16
 NAMING_SYSTEM = (
     '摘录中测试、演示、举例或待修正旧说明里的对象，只能按其原本身份描述，不当作当前项目事实。'
     '每张卡片或一组说明必须独立读得懂：先说明对象的具体名称，再讲动作、前后联系或用途。'
@@ -240,6 +241,12 @@ def reading_limit(payload):
 
 def output_system(payload):
     scope=payload.get('scope',{})
+    if scope.get('history_review'):
+        from history_review import writing_instructions
+        return writing_instructions(scope.get('language','zh'),scope.get('review_detail',False))
+    if scope.get('reading')=='work':
+        from work_understanding import writing_instructions
+        return writing_instructions(scope.get('language','zh'),scope.get('work_part'))
     system=READING_SYSTEM if scope.get('reading') else GLANCE_SYSTEM if scope.get('glance') else SYSTEM
     if scope.get('language')=='en':
         english_only = ('Write all generated prose and headings entirely in English. Translate descriptive Chinese names into English or transliterate proper names; do not quote Chinese in generated explanations. Original quotations stay in separate supporting notes. ')
@@ -308,9 +315,14 @@ RESULT_PATTERNS_EN={
     'succeeded':r'reported success'}
 
 def current_claim(text):
-    return any(re.search(r'正在|仍在|\b(?:(?:is|are|am)(?: still)?|still|currently) (?:[A-Za-z]{3,}ing)',c,re.I)
-               and not re.search(r'不再|并非|无法确认|不能确认|是否|(?:not|cannot|unclear|whether|unconfirmed)',c,re.I)
-               for c in re.split(r'[。；，.!?]',text))
+    for clause in re.split(r'[。；，.!?]',text):
+        if re.search(r'不再|并非|无法确认|不能确认|是否|(?:not|cannot|unclear|whether|unconfirmed)',clause,re.I):continue
+        for match in re.finditer(r'正在|仍在|\b(?:(?:is|are|am)(?: still)?|still|currently) (?:[A-Za-z]{3,}ing)',clause,re.I):
+            # A narrow past-time prefix is not a claim that this turn is still open.
+            # Evaluate every claim: a later “现在仍在” must still be rejected.
+            if re.fullmatch(r'\s*(?:此前|当时|先前|那时|刚才)(?:助手|模型|它)?(?:还)?',clause[:match.start()]):continue
+            return True
+    return False
 
 
 def complete_response(content,payload):
@@ -381,9 +393,17 @@ def validate_output(content,payload):
             part=item['part'];text=item['text'];ids=item['evidence_ids']
             if not isinstance(part,str) or part not in parts or part in seen:raise ExplanationError('invalid_response')
             if not isinstance(text,str) or not text.strip() or len(text)>limit or any(ord(c)<32 for c in text):raise ExplanationError('invalid_response')
+            if payload['scope'].get('history_review'):
+                from history_review import validate_prose
+                if not validate_prose(text,payload['facts']):raise ExplanationError('invalid_response')
             if item['basis'] not in ('inference','unknown') or not isinstance(ids,list) or not 1<=len(ids)<=8 or any(not isinstance(e,str) or e not in parts[part]['allowed'] for e in ids):raise ExplanationError('invalid_references')
             if not all(e in ids for e in parts[part]['required']):raise ExplanationError('invalid_references')
             if re.search(r'卡住|偏题|死循环|保证.{0,10}(?:正确|可靠)|确保.{0,10}(?:可信|正确)',text):raise ExplanationError('unsupported_diagnosis')
+            if payload['scope']['reading']=='work' and (part=='effectiveness' or part.startswith('effectiveness_')):
+                if re.search(r'(?:有效率|成功率|完成度).{0,12}\d+\s*[%％]|\b\d+\s*%\s*(?:effective|success|complete)|(?:证明|证实|验证).{0,4}(?:完全有效|全部有效)|proven (?:fully |completely )?effective',text,re.I):
+                    raise ExplanationError('unsupported_diagnosis')
+                if not re.search(r'尚|仍|未|未知|不代表|不能|不足|局限|有限|需|建议|只|\b(?:unknown|unclear|limited|not|cannot|needs?|remain|unverified|untested|suggest|only)\b',text,re.I):
+                    raise ExplanationError('unsupported_diagnosis')
             if payload['scope'].get('historical') or payload['scope'].get('current_turn_state') in ('ended','cancelled'):
                 if current_claim(text):raise ExplanationError('closed_turn_claim')
             item['text']=plain_words(text,payload['scope'].get('language','zh'))
@@ -476,6 +496,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def call_model(config,payload):
+    if config.get('provider')=='agent':
+        from agent_explanation import call_agent
+        return call_agent(config,payload)
     reading=payload.get('scope',{}).get('reading')
     system=output_system(payload)
     request=dict(model=config['model'],messages=[dict(role='system',content=system),dict(role='user',content=encode(payload))],
@@ -510,6 +533,19 @@ def call_model(config,payload):
 
 
 MESSAGES={
+    'agent_not_found':'没有找到可用的本机 Agent。请安装并登录 Codex 或 Claude Code，再重新开启解释。',
+    'agent_start_failed':'本机 Agent 未能启动。请在终端确认 Codex 或 Claude Code 能正常打开。',
+    'agent_login_required':'雪绪调用的终端解释入口尚未获得授权。请在相应的 Codex 或 Claude Code 终端入口登录后重试；Claude 桌面应用可保持原来的登录。',
+    'agent_rate_limited':'Agent 的用量或额度已到上限，请稍后重试。',
+    'agent_incompatible':'当前 Agent 版本不支持独立解释，请升级对应客户端后重试。',
+    'agent_timeout':'Agent 解释超时，本次解释进程已停止，原聊天仍可使用。',
+    'agent_failed':'Agent 暂时无法解释，请检查该客户端是否能正常回答。已有记录仍保留。',
+    'agent_config_unsupported':'无法安全读取 Agent 的模型设置。请检查客户端配置；从源码运行自定义服务时需 Python 3.11 或更新版本。',
+    'agent_model_unavailable':'Agent 选择的模型不支持当前登录。请先在对应命令行客户端选择可用模型，再重试。',
+    'agent_probe_timeout':'检查助手是否可用时超时，尚未发送聊天摘录。请检查客户端后重试。',
+    'agent_compatibility_timeout':'读取命令行客户端功能说明超过 5 秒，尚未检查登录或发送摘录。请在终端运行所选客户端的 --help，确认能打开后重试。',
+    'agent_login_check_timeout':'客户端功能检查通过，但登录状态检查超过 5 秒；这不代表未登录，尚未发送摘录。请运行 codex login status 或 claude auth status --json 检查所选客户端，再重试。',
+
     'unnamed_subject':'这次说明没说清具体是哪组按钮，暂时保留已有内容。',
     'service_unavailable':'模型暂时没有响应，仍可查看下面的本机说明。',
     'model_unavailable':'配置的模型目前不可用，没有自动切换其他模型。',
@@ -523,20 +559,22 @@ MESSAGES={
     'rate_limited':'调用次数或间隔已达到本机限制，请稍后再试。',
     'busy':'已有一条解释正在生成，请稍后再试。',
     'preview_expired':'发送预览已过期，请重新预览。',
+    'recipient_changed':'解释接收方或客户端配置已变化，请重新预览后再发送。',
     'consent_required':'请先预览内容，再确认发送。',
-    'missing_current_result':'千问漏掉了最近一步的结果，先保留本机说明。',
+    'missing_current_result':'模型漏掉了最近一步的结果，先保留本机说明。',
     'contradictory_result':'这次说明与操作记录不一致，先保留本机说明。',
-    'missing_project_context':'千问没有联系前后步骤，先保留本机说明。',
+    'missing_project_context':'模型没有联系前后步骤，先保留本机说明。',
 }
 
 
 class ExplanationService:
     def __init__(self,config, *, sender=call_model,clock=time.monotonic):
         self.config=dict(config);self.sender=sender;self.clock=clock
-        self.lock=threading.Lock();self.entries=OrderedDict();self.calls=deque();self.running=False
+        self.lock=threading.Lock();self.entries=OrderedDict();self.calls=deque();self.running=False;self.retired=False
 
     def info(self):
         return dict(configured=True,model=self.config['model'],destination=self.config['base_url'],
+                    provider=self.config.get('agent','lan'),
                     max_calls_per_hour=self.config['max_calls_per_hour'],manual_only=True)
 
     def preview(self,selection,item,warnings):
@@ -555,48 +593,78 @@ class ExplanationService:
                                    total_references=len(fact['ids'])))
         return self.preview_prepared(dict(selection,context_snapshot=context['snapshot']),payload,references)
 
-    def preview_prepared(self,selection,payload,references):
+    def preview_prepared(self,selection,payload,references, *, request_config=None):
+        payload=deepcopy(payload)
         payload['scope'].setdefault('language',current_language())
-        identity=hashlib.sha256(encode(dict(selection=selection,payload=payload,references=references,version=VERSION)).encode()).hexdigest()
+        identity=hashlib.sha256(encode(dict(selection=selection,payload=payload,references=references,
+                                         config=self.config,bound=request_config,version=VERSION)).encode()).hexdigest()
         with self.lock:
+            if self.retired:raise ExplanationError('preview_expired')
             now=self.clock()
             for token,entry in list(self.entries.items()):
                 if now-entry['created']>300 and entry['state']!='running':del self.entries[token]
             for token,entry in self.entries.items():
                 if entry['identity']==identity and now-entry['created']<=300:
                     return self.public_preview(token,entry)
+        # Resolve before consent, outside the lock. A login/help probe sends no excerpts.
+        resolved=deepcopy(request_config if request_config is not None else self.config)
+        if resolved.get('provider')=='agent' and 'command' not in resolved:
+            from agent_explanation import select_agent
+            resolved=select_agent(resolved,selection.get('client') if isinstance(selection,dict) else None)
+        recipient=dict(provider=resolved.get('agent','lan'),model=resolved['model'],
+                       destination=('agent://'+resolved['agent']) if resolved.get('provider')=='agent' else resolved['base_url'])
+        with self.lock:
+            if self.retired:raise ExplanationError('preview_expired')
+            for token,entry in self.entries.items():
+                if entry['identity']==identity and self.clock()-entry['created']<=300:
+                    return self.public_preview(token,entry)
             while len(self.entries)>=64:
                 victim=next((k for k,v in self.entries.items() if v['state']!='running'),None)
                 if victim is None:raise ExplanationError('busy')
                 del self.entries[victim]
             token=secrets.token_urlsafe(32)
-            entry=dict(identity=identity,selection=selection,payload=payload,references=references,created=now,state='ready')
+            entry=dict(identity=identity,selection=deepcopy(selection),payload=payload,references=deepcopy(references),
+                       config=deepcopy(self.config),request_config=resolved,recipient=recipient,created=self.clock(),state='ready')
             self.entries[token]=entry
             return self.public_preview(token,entry)
 
     def public_preview(self,token,entry):
         glance=entry['payload'].get('scope',{}).get('glance')
-        return dict(token=token,**self.info(),payload=entry['payload'],references=entry['references'],
+        return dict(token=token,**self.info(),recipient=deepcopy(entry['recipient']),payload=entry['payload'],references=entry['references'],
                     cached=entry['state']=='done',expires_in_seconds=max(0,int(300-(self.clock()-entry['created']))),
                     excluded=('将发送下方的短摘录：整体目标、前面进展、近期要求、公开说明、操作结果、可对应的工具返回短片段和拟修改片段（可能含少量代码）。项目说明与实际观察分别标注。已过滤常见凭据，但请仍检查私人内容；不发送完整聊天、整份文件、原始长输出、内部思考或私人编号。' if glance else '不发送聊天正文、代码、命令、文件路径、工具原名、聊天或助手编号、时间与内容指纹。'),
                     instructions=output_system(entry['payload']))
 
-    def generate(self,token,consent):
+    def generate(self,token,consent, *, can_send=None):
         if consent is not True:raise ExplanationError('consent_required')
         with self.lock:
             entry=self.entries.get(token);now=self.clock()
+            if self.retired:raise ExplanationError('preview_expired')
             if not entry or now-entry['created']>300:raise ExplanationError('preview_expired')
+            if entry['config']!=self.config:raise ExplanationError('recipient_changed')
             if entry['state']=='done':return dict(entry['result'],cached=True)
             if self.running:raise ExplanationError('busy')
             while self.calls and now-self.calls[0]>=3600:self.calls.popleft()
             if len(self.calls)>=self.config['max_calls_per_hour'] or self.calls and now-self.calls[-1]<self.config['cooldown_seconds']:
                 raise ExplanationError('rate_limited')
-            self.calls.append(now);self.running=True;entry['state']='running'
+            self.running=True;entry['state']='running'
+        sent=False
         try:
-            explanations=self.sender(self.config,entry['payload'])
+            request_config=deepcopy(entry['request_config'])
+            if request_config.get('provider')=='agent':
+                from agent_explanation import select_agent
+                # Recheck this exact assistant. Never fall back to a different recipient.
+                checked=select_agent(request_config)
+                if checked['command']!=request_config['command']:raise ExplanationError('recipient_changed')
+            with self.lock:
+                if self.retired or entry['config']!=self.config:raise ExplanationError('recipient_changed')
+                if can_send is not None:can_send()
+                self.calls.append(self.clock())
+            sent=True
+            explanations=self.sender(request_config,entry['payload'])
             # Also validate injected test transports; one validation contract.
             explanations=complete_response(encode(dict(explanations=explanations)),entry['payload'])
-            result=dict(mode='model',model=self.config['model'],explanations=explanations,cached=False,
+            result=dict(mode='model',model=request_config['model'],explanations=explanations,cached=False,
                         warning='模型解释，可能有误。引用和格式已检查，但不代表每句话已经被证明正确。')
         except ExplanationError as exc:
             result=dict(mode='fallback',reason=exc.code,message=MESSAGES.get(exc.code,'模型返回的内容未通过检查，已保留本机说明。'),
@@ -605,5 +673,6 @@ class ExplanationService:
             # Never expose transport errors, prompts or upstream response bodies.
             result=dict(mode='fallback',reason='internal_error',message='暂时无法生成解释，请继续查看本机记录。',explanations=[],cached=False)
         with self.lock:
-            self.running=False;entry['state']='done';entry['result']=result
+            self.running=False;entry['state']='done' if sent else 'ready';entry['result']=result
+            if result.get('reason')=='recipient_changed':self.entries.pop(token,None)
         return result

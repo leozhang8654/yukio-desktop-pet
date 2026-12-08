@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+  <channel>
+    <title>Yukio updates</title>
+    <item>
+      <title>Yukio 5.4</title>
+      <link>https://github.com/leo-zhang-source/yukio-desktop-pet/releases/tag/v5.4-preview.5</link>
+      <description sparkle:format="markdown" xml:lang="en">Mac 5.4 Preview 5 (66.8): fixes multi-display completion signs; distinguishes Claude blocking questions from next-step suggestions; adds Keep open / Quick view, native fullscreen and Open this chat. Built from the installed 66.7 product line; lifecycle candidates remain separate. Actual chat switching, foreground interaction and full independent first-run acceptance remain pending. Apple silicon, ad-hoc signed, not notarized. Windows and cloud Cowork deferred.
+</description>
+      <description sparkle:format="markdown" xml:lang="zh">Mac 5.4 Preview 5（66.8）：修复双屏自动放牌，区分 Claude 待回答问题与下一步建议；加入工作台常驻窗口／快速查看、原生全屏和打开聊天。基于现用 66.7 产品线，未验收的生命周期候选单独保留。实际聊天跳转、前台交互和完整独立首次使用验收仍待完成。Apple 芯片专用，临时签名、未公证；Windows 与云端 Cowork 暂缓。
+</description>
+      <sparkle:minimumSystemVersion>13.0.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <enclosure url="https://github.com/leo-zhang-source/yukio-desktop-pet/releases/download/v5.4-preview.5/Yukio-5.4-preview.5-macOS-arm64.zip" length="76974844" type="application/octet-stream" sparkle:version="66.8" sparkle:shortVersionString="5.4" sparkle:edSignature="DDDAdczH50UGLuuyow0RTiPSAXpK3Op7MPwgj/wdLGztPh8rGOIOHLKvTE/OKHrEtRQXSI5rsjqooCw8fi47Ag=="></enclosure>
+    </item>
+    <item>
+      <title>Yukio 5.4</title>
+      <link>https://github.com/leo-zhang-source/yukio-desktop-pet/releases/tag/v5.4-preview.4</link>
+      <description sparkle:format="markdown" xml:lang="en">Mac 5.4 Preview 4 (66): fixes Claude completion detection and stale workbench content. New local evidence replaces outdated explanations while new explanations load. Full independent first-use and multi-client acceptance remain incomplete. Apple silicon; ad-hoc signed, not notarized. Windows and cloud Cowork deferred.
+</description>
+      <description sparkle:format="markdown" xml:lang="zh">Mac 5.4 Preview 4（66）：修复 Claude 完成状态和工作台内容滞后，新记录先显示，解释随后跟上。完整独立首次使用与多客户端验收仍未完成。Apple 芯片专用，临时签名、未公证；Windows 与云端 Cowork 暂缓。
+</description>
+      <sparkle:minimumSystemVersion>13.0.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <enclosure url="https://github.com/leo-zhang-source/yukio-desktop-pet/releases/download/v5.4-preview.4/Yukio-5.4-preview.4-macOS-arm64.zip" length="76938879" type="application/octet-stream" sparkle:version="66" sparkle:shortVersionString="5.4" sparkle:edSignature="OFwowolMCPCHk89mJ6ylisHlhgSLTtya2Oz8msyFbmit+fi1gg5wdZKKT/4xc/sp6w5ljxRfWRUFbtfRM74oBw=="></enclosure>
+    </item>
+    <item>
+      <title>Yukio 5.4</title>
+      <link>https://github.com/leo-zhang-source/yukio-desktop-pet/releases/tag/v5.4-preview.3</link>
+      <description sparkle:format="markdown" xml:lang="en">Mac 5.4 Preview 3 (build 63): clearer assistant/chat navigation, Claude chat identity fixes, immediately saved explanation providers, faster Codex short explanations, maintenance safeguards and Python 3.12.16. Full independent first-run acceptance remains paused and incomplete. Apple silicon; ad-hoc signed, not notarized. Windows and cloud Cowork deferred.
+</description>
+      <description sparkle:format="markdown" xml:lang="zh">Mac 5.4 Preview 3（构建 63）：整理助手与聊天列表，修复 Claude 聊天重复、解释来源保存和 Codex 短解释超时，补充维护机制及 Python 3.12.16。完整独立首次使用验收仍暂停且未完成。Apple 芯片专用，临时签名、未公证；Windows 与云端 Cowork 暂缓。
+</description>
+      <sparkle:minimumSystemVersion>13.0.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <enclosure url="https://github.com/leo-zhang-source/yukio-desktop-pet/releases/download/v5.4-preview.3/Yukio-5.4-preview.3-macOS-arm64.zip" length="76902195" type="application/octet-stream" sparkle:version="63" sparkle:shortVersionString="5.4" sparkle:edSignature="xRl7pJOE0IS2LwL9CIAnrOBKAOX0Imb79weZh4FBRPQs8OLGyV0I/qf2TUOCmRIA3528UKHcY8kgfppP5OF4BA=="></enclosure>
+    </item>
+    <item>
+      <title>Yukio 5.4</title>
+      <link>https://github.com/leo-zhang-source/yukio-desktop-pet/releases/tag/v5.4-preview.2</link>
+      <description sparkle:format="markdown" xml:lang="en">Mac 5.4 Preview 2 (build 56): fixes first-launch access, assistant installation/sign-in checks, empty-chat status and the Tahoe installer. Includes updated bilingual guides. Full first-run acceptance is incomplete; revised-package and signed-in real-task checks remain pending. Apple silicon; ad-hoc signed, not notarized. Windows and cloud Cowork deferred.
+</description>
+      <description sparkle:format="markdown" xml:lang="zh">Mac 5.4 预览版 2（构建 56）：修复首次入口、助手安装与登录检查、空白聊天状态及 Tahoe 安装窗口，更新中英文指南。完整首次使用验收未完成；修复包独立复验及登录后的真实任务仍待验。仅 Apple silicon；临时签名、未公证。Windows 与云端 Cowork 暂缓。
+</description>
+      <sparkle:minimumSystemVersion>13.0.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <enclosure url="https://github.com/leo-zhang-source/yukio-desktop-pet/releases/download/v5.4-preview.2/Yukio-5.4-preview.2-macOS-arm64.zip" length="76818152" type="application/octet-stream" sparkle:version="56" sparkle:shortVersionString="5.4" sparkle:edSignature="1CAzDUxh00Uda2+BvOEqAEA/u0wnapTrX2yVnKAAEaF9pTT0U2CfVSibul6Mrokkjn8gkSo7UxhITeVceBFQBg=="></enclosure>
+    </item>
+  </channel>
+</rss><!-- sparkle-signatures:
+edSignature: qlvI0PIHGOZKYUT1XRimo6g5a9rzfjPm+4ITqgalLv29Se9FNF59AzRjv+bzZ+3AEIAd1A/gDTaz5syMTSMQAQ==
+length: 6579
+-->

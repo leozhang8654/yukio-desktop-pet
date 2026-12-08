@@ -4,14 +4,14 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f6f8fa">
   <title>雪绪 · 当前工作</title>
-  <link rel="stylesheet" href="/glance.css"><script src="/i18n.js" defer></script><script src="/glance.js" defer></script>
+  <link rel="stylesheet" href="/glance.css"><script src="/i18n.js" defer></script><script src="/glance.js" defer></script><script src="/history-review.js" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#main">跳到主要内容</a>
 <button id="chatBackdrop" class="chat-backdrop" aria-label="关闭聊天列表" tabindex="-1"></button>
 <header class="sidebar chat-navigation" id="chatNavigation" aria-label="选择聊天">
   <div class="chat-nav-brand"><a class="brand" href="/" aria-label="Yukio 活动工作台"><span class="brand-mark">雪</span><span class="brand-name">Yukio<small>活动工作台</small></span></a><button id="chatNavClose" class="chat-nav-close" aria-label="收起聊天列表">×</button></div>
-  <label class="chat-search"><span aria-hidden="true">⌕</span><input id="chatSearch" type="search" placeholder="搜索聊天或项目" aria-label="搜索聊天或项目" autocomplete="off"></label>
+  <label class="chat-search"><span aria-hidden="true">⌕</span><input id="chatSearch" type="search" placeholder="搜索聊天" aria-label="搜索聊天" autocomplete="off"></label>
 
   <div id="chatLists" class="chat-lists"><p class="chat-list-empty">正在整理最近的聊天…</p></div>
   <div class="chat-nav-footer"><a id="historyLink" href="/history">查看记录详情 <span aria-hidden="true">↗</span></a><p id="chatListNote">聊天只在本机整理，选择后再解释。</p></div>
@@ -19,51 +19,91 @@
 <div class="app-area">
   <div class="app-bar"><span>工作空间<span class="breadcrumb-divider">/</span><strong>当前工作</strong></span><span class="app-bar-note">Yukio · 陪你看工作</span></div>
   <main id="main">
-    <div class="page-heading"><div><p class="eyebrow">工作概览</p><h1>当前工作</h1><p class="page-description">正在做什么、为什么做，一眼看清。</p></div><span id="connection" class="connection" role="status">正在连接…</span></div>
+    <div class="page-heading"><div><p class="eyebrow">工作概览</p><h1>当前工作</h1><p class="page-description">看清当前活动，理解目标、方法与实际效果。</p></div><span id="connection" class="connection" role="status">正在连接…</span></div>
     <div class="picker current-chat-bar">
       <button id="chatBrowse" class="chat-browse" aria-controls="chatNavigation" aria-expanded="false"><span aria-hidden="true">☰</span> 选择聊天</button>
       <div class="current-chat-identity"><small id="chatLocation">当前查看</small><strong id="chatName">正在读取聊天…</strong></div>
       <select id="chat" hidden aria-hidden="true" tabindex="-1"><option>正在找最近的聊天…</option></select>
+      <button id="openChat" class="open-chat" type="button" title="在原来的应用里打开这条聊天" hidden>打开这条聊天 <span aria-hidden="true">↗</span></button>
       <button id="reload" class="icon-button" aria-label="刷新当前工作" title="刷新当前工作">↻</button>
     </div>
+    <section class="explanation-settings" aria-label="解释来源">
+      <label for="explanationProvider">解释交给</label>
+      <select id="explanationProvider" aria-describedby="providerNote"><option value="auto">本机 Agent（跟随聊天）</option></select>
+      <button id="providerEnable" type="button">开启解释</button>
+      <button id="providerDisable" type="button" hidden>停止自动解释</button>
+      <p id="providerNote" role="status">默认使用你自己的 Codex 或 Claude Code。开启后只发送所选聊天的短摘录，会使用该 Agent 的账号额度。</p>
+      <p><span>安装并登录自己的助手：</span> <a href="https://learn.chatgpt.com/docs/codex/cli" rel="noopener noreferrer">Codex</a> · <a href="https://code.claude.com/docs/en/setup" rel="noopener noreferrer">Claude Code</a></p>
+    </section>
     <p id="alert" role="status" hidden></p>
     <article id="work" class="work" hidden>
-      <div class="workspace-grid">
-        <div class="reading-main">
-          <div class="activity-card">
-            <div class="work-title"><div><p class="card-eyebrow">这段聊天的进展</p><h2 id="title"></h2></div><span id="status" class="status"></span></div>
-            <div class="explanation-entry"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2Z"/></svg><p id="modelNote" role="status">千问说明会自动显示在下方。</p></div>
-            <div class="story" id="story">
-              <section><div class="part-label"><span class="part-number" aria-hidden="true">01</span><span class="part-title">内容</span><button id="contentBasis" class="basis-button" aria-expanded="false" aria-controls="contentProof"></button></div><div class="part-body"><p id="content" class="lead"></p><div id="contentProof" class="part-proof" hidden></div></div></section>
-              <section><div class="part-label"><span class="part-number" aria-hidden="true">02</span><span class="part-title">解释</span><button id="explanationBasis" class="basis-button" aria-expanded="false" aria-controls="explanationProof"></button></div><div class="part-body"><p id="explanation"></p><div id="explanationProof" class="part-proof" hidden></div></div></section>
-              <section><div class="part-label"><span class="part-number" aria-hidden="true">03</span><span class="part-title">原因</span><button id="reasonBasis" class="basis-button" aria-expanded="false" aria-controls="reasonProof"></button></div><div class="part-body"><p id="reason"></p><div id="reasonProof" class="part-proof" hidden></div></div></section>
-            </div>
-            <div class="reading-actions"><button id="deepRead" class="primary" aria-expanded="false" aria-controls="deepPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h6a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4ZM20 4h-4a3 3 0 0 0-3 3v14a4 4 0 0 1 4-3h3Z"/></svg>深入解释<span aria-hidden="true">↗</span></button><button id="pastRead" aria-expanded="false" aria-controls="pastPanel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7M12 7v5l3 2"/></svg>之前做了什么</button></div>
-          </div>
-          <section id="deepPanel" class="reading-panel" hidden aria-labelledby="deepHeading"><h2 id="deepHeading">把眼前这件事讲清楚</h2><p id="deepNote" role="status"></p><div id="deepText"></div><button id="deepRetry" hidden>重新解释这一段</button></section>
-          <section id="pastPanel" class="reading-panel" hidden aria-labelledby="pastHeading"><h2 id="pastHeading">之前做了什么</h2><p id="pastNote" role="status"></p><div id="pastText"></div><div class="reading-actions"><button id="pastNewer" hidden>回到最近</button><button id="pastOlder" hidden>再往前看</button><button id="pastRetry" hidden>重新读取这一页</button></div></section>
-          <p id="attention" class="attention" role="status" hidden></p>
-          <details id="previousModel" class="more previous-model" hidden><summary>上一段的千问说明</summary><div id="previousText"></div></details>
-        </div>
-        <aside class="context-rail" aria-label="任务背景与依据">
-          <section class="context-card"><div class="rail-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg><h2>任务背景</h2></div><div class="purpose"><span id="goalLabel">这次的要求</span><p id="goalShort"></p><small id="projectFocus" hidden></small></div></section>
-          <section class="context-card evidence-card"><div class="rail-heading"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8v4H8ZM8 5H5v16h14V5h-3M8 11h8M8 15h5"/></svg><h2>进一步了解</h2></div>
-            <details id="taskSummaryBox" class="more"><summary>任务与交接小结</summary><div id="taskSummary"></div></details>
-            <details id="detailsBox" class="more"><summary>查看过程和依据</summary>
-              <div id="latestStep" class="latest-step" hidden><span>最近一步</span><p id="stepAction"></p><small id="stepResult"></small></div>
+      <div class="work-main">
+        <section class="work-request" aria-labelledby="goalLabel">
+            <div class="purpose"><span id="goalLabel">这次的要求</span><p id="goalShort"></p><small id="projectFocus" hidden></small></div>
               <details id="goalBox" class="goal"><summary>完整要求和之前的补充</summary><p id="goal"></p></details>
+        </section>
+      <section class="activity-card current-activity" aria-labelledby="happeningHeading">
+        <div class="work-title"><div><p class="card-eyebrow">当前活动</p><h2 id="happeningHeading">正在发生</h2><p id="title" class="activity-chat-title"></p></div><span id="status" class="status"></span></div>
+        <div class="story" id="story">
+          <section class="live-story"><div class="part-body"><p id="content" class="lead"></p><button id="contentBasis" class="basis-button" aria-expanded="false" aria-controls="contentProof"></button><div id="contentProof" class="part-proof" hidden></div></div></section>
+        </div>
+        <div class="explanation-entry"><p id="modelNote" role="status">模型说明会自动显示在下方。</p></div>
+        <p id="attention" class="attention" role="status" hidden></p>
+        <div class="reading-actions"><button id="deepRead" aria-expanded="false" aria-controls="deepPanel">详细解释正在发生的事</button></div>
+        <section id="deepPanel" class="reading-panel" hidden aria-labelledby="deepHeading"><h2 id="deepHeading">把眼前这件事讲清楚</h2><p id="deepNote" role="status"></p><div id="deepText"></div><button id="deepRetry" hidden>重新解释这一段</button></section>
+        <details id="activityDetails" class="activity-details" open><summary>展开当前活动的解释、过程与依据</summary>
+          <div class="story supporting-story">
+            <section><div class="part-label"><span class="part-title">这一步的解释</span><button id="explanationBasis" class="basis-button" aria-expanded="false" aria-controls="explanationProof"></button></div><div class="part-body"><p id="explanation"></p><div id="explanationProof" class="part-proof" hidden></div></div></section>
+            <section><div class="part-label"><span class="part-title">这一步的原因</span><button id="reasonBasis" class="basis-button" aria-expanded="false" aria-controls="reasonProof"></button></div><div class="part-body"><p id="reason"></p><div id="reasonProof" class="part-proof" hidden></div></div></section>
+          </div>
+
+        </details>
+        <p id="scope" class="scope activity-scope"></p>
+      </section>
+      <section id="workUnderstanding" class="work-understanding" aria-labelledby="understandingHeading">
+        <header class="understanding-header"><div><p class="card-eyebrow">从目标到结果</p><h2 id="understandingHeading">这项工作如何推进</h2></div><div class="scope-switch" role="group" aria-label="工作解读范围"><button id="scopeChat" type="button" aria-pressed="true">这次聊天</button><button id="scopeProject" type="button" aria-pressed="false" disabled>整个项目</button></div></header>
+        <p id="understandingTitle" class="understanding-title"></p>
+        <p id="understandingNote" class="understanding-note" role="status">正在整理工作目标与方法…</p>
+        <div id="understandingParts" class="understanding-parts"></div>
+        <div class="understanding-footer"><p id="understandingSendNote"></p><button id="understandingExplain" type="button">解读这次聊天</button></div>
+        <details id="understandingSources" class="understanding-sources"><summary>使用了哪些聊天与记录</summary><div id="understandingChats"></div><p id="understandingCoverage"></p></details>
+      </section>
+      </div>
+      <aside class="history-reading" aria-labelledby="historyHeading">
+        <header class="understanding-header"><h2 id="historyHeading">历史回顾</h2></header>
+        <p id="historyScope" class="understanding-title"></p>
+        <details id="taskSummaryBox" class="review-group">
+          <summary><strong>整体进展</strong><span>目标、此前进展、眼前工作与下一步</span></summary>
+          <div class="review-body">
+            <p id="overviewNote" class="review-note" role="status"></p>
+            <button id="overviewGenerate" type="button">生成整体进展</button>
+            <div id="taskSummary"></div>
+            <div class="review-earlier"><button id="pastRead" aria-expanded="false" aria-controls="pastPanel">按以前的要求回看</button>
+              <section id="pastPanel" class="reading-panel" hidden aria-labelledby="pastHeading"><h3 id="pastHeading">之前做了什么</h3><p id="pastNote" role="status"></p><div id="pastText"></div><div class="reading-actions"><button id="pastNewer" hidden>回到最近</button><button id="pastOlder" hidden>再往前看</button><button id="pastRetry" hidden>重新读取这一页</button></div></section>
+            </div>
+          </div>
+        </details>
+        <details id="detailsBox" class="review-group">
+          <summary><strong>操作与交接</strong><span>逐步概括、使用的工具与已知结果</span></summary>
+          <div class="review-body">
+            <p id="stepsNote" class="review-note" role="status"></p>
+            <button id="stepsGenerate" type="button">生成步骤概括</button>
+            <div id="reviewSteps" class="review-steps"></div>
+            <div class="reading-actions"><button id="stepsNewer" hidden>回到最近步骤</button><button id="stepsOlder" hidden>查看更早步骤</button></div>
+            <details class="review-sources"><summary>更多过程与交接依据</summary>
+              <div id="latestStep" class="latest-step" hidden><span>最近一步</span><p id="stepAction"></p><small id="stepResult"></small></div>
               <details id="projectBox" class="goal" hidden><summary>整个项目与前后步骤</summary><p id="projectText"></p></details>
               <details id="handoffBox" class="more"><summary>助手之间怎么交接</summary><div id="handoffs"></div></details>
               <details class="more"><summary>最近做了什么</summary><div id="recent"></div></details>
               <details class="more"><summary>查看这段说明的依据</summary><div id="evidence"></div></details>
             </details>
-          </section>
-          <p id="scope" class="scope"></p>
-        </aside>
-      </div>
+          </div>
+        </details>
+        <div class="history-footer"><span>需要查找更早的聊天或具体记录？</span><a id="historyRecords" href="/history">打开记录详情 ↗</a></div>
+      </aside>
     </article>
     <div id="empty" class="empty" hidden><div class="empty-mark" aria-hidden="true">雪</div><h2>等你开始一段工作。</h2><p>在 Codex、Claude 或 Deep Code 开始一个小任务，<br>雪绪读到新活动后会自动显示。</p><details><summary>已经在工作，却没有显示？</summary><p>先确认客户端已经留下本机聊天记录，再重新打开桌面上的“雪绪活动工作台”。没有显示不代表 AI 没有工作，也可能是记录暂时读不到。</p><div id="emptyClients"></div></details></div>
-    <footer><span class="refresh-note"><span class="local-dot" aria-hidden="true"></span><span id="refreshNote">自动跟进新消息</span></span><details><summary>说明与隐私</summary><p>按你的设置，打开页面后会将当前所选聊天的名称、近期要求、公开说明、项目背景和可对应的操作结果短摘录，交给你配置的千问生成说明。不会发送完整聊天、整份文件或内部思考。常见凭据会过滤；原始短片段可能包含少量代码。技术依据折叠保存，说明用普通语言描述。</p><p>点“深入解释”会展开点击时的工作片段；点“之前做了什么”才读取较早的记录，每次三段、每段最多四条短摘录，并请千问总结。每段的详细解释另按需生成；不会一次发送全部历史。首页、回顾和深入解释共用每小时次数上限。</p><p>页面打开期间持续跟进，至少间隔三分钟，有变化才更新。切换聊天后只跟进新选择的聊天；关闭页面停止后续发送。已经发出的本次请求可能返回。浏览器异常退出时，旧设置会在两分钟内失效。没有页面在运行，就没有后台解释任务。模型可能出错，操作成功不代表整项任务验收。</p><p id="modelDetails"></p></details></footer>
+    <footer><span class="refresh-note"><span class="local-dot" aria-hidden="true"></span><span id="refreshNote">自动跟进新消息</span></span><details><summary>说明与隐私</summary><p>按你的设置，打开页面后会将当前所选聊天的名称、近期要求、公开说明、项目背景和可对应的操作结果短摘录，交给你选择的本机 Agent 或内网模型生成说明。Agent 会按自己的账号与服务设置处理摘录并使用相应额度。不会发送完整聊天、整份文件或内部思考。常见凭据会过滤；原始短片段可能包含少量代码。技术依据折叠保存，说明用普通语言描述。</p><p>点“详细解释正在发生的事”会展开点击时的工作片段；展开“整体进展”时读取早期要求与后续公开记录，每次最多抽取 160 条短摘录，记录较长时会标明抽样范围。展开“操作与交接”时读取最近步骤及对应结果，支持继续往前翻。每段都可以现场生成更详细的解释。点“按以前的要求回看”可按要求继续分页，每次三段。没有开启模型时也能查看本机记录；开启后按需总结。历史每段都能深入解释；不会一次发送全部历史。目标、方法和有效性各有详细解释，可展开本机说明，再按需请模型进一步解释。工作解读默认在本机整理；点“解读这次聊天”才发送该聊天的目标、方法与结果短摘录。选择“整个项目”后，点“解读整个项目”会发送下方列出的同项目聊天短摘录，每次最多六段聊天，不读取整个项目目录。项目解读不会自动发送。首页、工作解读、回顾和深入解释共用每小时次数上限。</p><p>页面打开期间持续跟进，至少间隔三分钟，有变化才更新。切换聊天后只跟进新选择的聊天；关闭页面停止后续发送。已经发出的本次请求可能返回。浏览器异常退出时，旧设置会在两分钟内失效。没有页面在运行，就没有后台解释任务。模型可能出错，操作成功不代表整项任务验收。</p><p id="modelDetails"></p></details></footer>
   </main>
 </div>
 </body></html>

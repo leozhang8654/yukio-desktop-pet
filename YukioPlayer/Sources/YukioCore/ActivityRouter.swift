@@ -144,8 +144,10 @@ final class SessionModel {
 
     struct OpenCall {
         let id: String
+        let generation: String
         let state: PetState
         let at: Double
+        let eventTimestamp: Double
         let detail: String?
         /// 问话类调用（AskUserQuestion）抄下来的那道题；别的调用是 nil。
         let question: PetQuestion?
@@ -153,10 +155,12 @@ final class SessionModel {
 
     /// 这条聊天的转录会话 ID，也就是 sessions 字典里的键。判断"这条是不是正开在眼前"要用。
     let id: String
+    let rawID: String
     let source: String
     var taskActive = false
     var taskStartedAt: Double = -.infinity
     var taskStartedTs: Double = -.infinity
+    var latestWorkTs: Double = -.infinity
     var taskEndedAt: Double?
     var taskEndedTs: Double = -.infinity
     var lastEventAt: Double
@@ -168,6 +172,9 @@ final class SessionModel {
     var sign: Sign = .none
     /// 牌子举起来的时刻：晾太久（signYieldMs）就先让位给还在干活的聊天。
     var signRaisedAt: Double?
+    /// 这一轮是以“必须等你回答才能继续”的提问收尾的（问题原文，可能为空串）：举的是问题牌。
+    /// 看见不等于回答，所以聊天开在眼前也不自动放下；你回一句（新一轮开始）或点她才放。
+    var endQuestion: String?
     /// 最近一次失败（工具报错或本轮因错误中止）的时间。
     var failedAt: Double?
     /// 失败的那次工具调用的说明；API 报错时为 nil。
@@ -183,8 +190,9 @@ final class SessionModel {
     private var endedIDs: [String] = []
     private var endedSet: Set<String> = []
 
-    init(id: String, source: String, now: Double) {
+    init(id: String, source: String, now: Double, rawID: String? = nil) {
         self.id = id
+        self.rawID = rawID ?? id
         self.source = source
         self.lastEventAt = now
     }
@@ -193,6 +201,7 @@ final class SessionModel {
         taskActive = true
         taskStartedAt = now
         taskStartedTs = ts
+        latestWorkTs = ts
         taskEndedAt = nil
         open.removeAll()
         lastToolState = nil
@@ -201,8 +210,11 @@ final class SessionModel {
         failedAt = nil
         failedDetail = nil
         lastDetail.removeAll()
+        endedIDs.removeAll()
+        endedSet.removeAll()
         sign = .none
         signRaisedAt = nil
+        endQuestion = nil
     }
 
     func endTask(now: Double, ts: Double, keepAnswer: Bool) {
@@ -212,6 +224,7 @@ final class SessionModel {
         open.removeAll()
         lastToolEndedAt = nil
         failedAt = nil
+        endQuestion = nil
         if !keepAnswer {
             finalAnswerAt = nil
             sign = .none
@@ -285,12 +298,21 @@ public final class ActivityRouter {
 
     /// Record that this finished turn was seen, even during respondHoldMs or while pinned elsewhere.
     private func acknowledgeVisibleCompletions() {
-        for s in sessions.values where isChatVisible(s.id) {
+        for s in sessions.values where isChatVisible(s.id) && s.endQuestion == nil {
             if !s.taskActive, s.finalAnswerAt != nil, s.taskEndedAt != nil { s.sign = .dismissed }
         }
     }
 
     var sessions: [String: SessionModel] = [:]
+    private struct SourceSession: Hashable {
+        let family: String
+        let rawID: String
+        init(source: String, session: String) {
+            family = AgentProvider.owner(ofSource: source)?.rawValue ?? source
+            rawID = session
+        }
+    }
+    private var routingIDs: [SourceSession: String] = [:]
     private var anonymousCounter = 0
     /// 被点掉／划掉的卡：会话 → 那一轮的 key，下一轮会重新出现（见 ActivityCards.swift）。
     var dismissedCards: [String: String] = [:]
@@ -313,32 +335,44 @@ public final class ActivityRouter {
             return
         }
 
+        let identity = SourceSession(source: e.source, session: e.session)
+        let id: String
+        if let known = routingIDs[identity] { id = known }
+        else {
+            // Keep existing public IDs where unique. Collisions get an opaque
+            // routing ID; never pass that ID back to the source client.
+            var candidate = e.session
+            while sessions[candidate] != nil { candidate = "yukio-session-" + UUID().uuidString }
+            id = candidate
+            routingIDs[identity] = id
+        }
         let s: SessionModel
-        if let existing = sessions[e.session] {
+        if let existing = sessions[id] {
             s = existing
         } else {
-            s = SessionModel(id: e.session, source: e.source, now: now)
-            sessions[e.session] = s
+            s = SessionModel(id: id, source: e.source, now: now, rawID: e.session)
+            sessions[id] = s
         }
-        s.lastEventAt = max(s.lastEventAt, now)
-
         switch e.kind {
         case .taskStart:
+            guard e.ts >= s.taskStartedTs, e.ts >= s.taskEndedTs, e.ts >= s.latestWorkTs else { return }
             if let prompt = e.detail { s.prompt = prompt }
             if s.taskActive && now - s.taskStartedAt < config.duplicateTaskStartMs { return }
             s.beginTask(now: now, ts: e.ts)
 
         case .taskEnd:
-            guard s.taskActive, e.ts >= s.taskStartedTs else { return }
+            guard s.taskActive, e.ts >= s.taskStartedTs, e.ts >= s.latestWorkTs else { return }
             s.endTask(now: now, ts: e.ts, keepAnswer: true)
+            if e.activity == .question_for_user { s.endQuestion = e.detail ?? "" }
 
         case .taskAbort:
+            guard e.ts >= s.taskStartedTs, e.ts >= s.latestWorkTs else { return }
             guard s.taskActive || s.finalAnswerAt != nil else { return }
             s.endTask(now: now, ts: e.ts, keepAnswer: false)
             s.taskEndedAt = nil
 
         case .taskFailed:
-            guard s.taskActive, e.ts >= s.taskStartedTs else { return }
+            guard s.taskActive, e.ts >= s.taskStartedTs, e.ts >= s.latestWorkTs else { return }
             s.endTask(now: now, ts: e.ts, keepAnswer: false)
             s.failedAt = now
             s.failedDetail = nil
@@ -348,24 +382,30 @@ public final class ActivityRouter {
             if e.ts < s.taskStartedTs || e.ts < s.taskEndedTs { return }
             if let id = e.eventID, s.wasEnded(id) || s.open.contains(where: { $0.id == id }) { return }
             ensureActive(s, now: now, ts: e.ts)
+            s.latestWorkTs = max(s.latestWorkTs, e.ts)
             let state = e.activity ?? s.lastToolState ?? .default_work
             let id = e.eventID ?? nextAnonymousID()
-            s.open.append(.init(id: id, state: state, at: now, detail: e.detail, question: e.question))
+            s.open.append(.init(id: id, generation: UUID().uuidString, state: state, at: now,
+                                eventTimestamp: e.ts, detail: e.detail, question: e.question))
             if let detail = e.detail { s.lastDetail[state] = detail }
             s.finalAnswerAt = nil
             s.failedAt = nil
 
         case .activityEnd, .activityFailed:
+            guard e.ts >= s.taskStartedTs, e.ts >= s.taskEndedTs else { return }
             let failed = e.kind == .activityFailed
             let call: SessionModel.OpenCall?
             if let id = e.eventID {
+                if let open = s.open.first(where: { $0.id == id }), e.ts < open.eventTimestamp { return }
                 call = s.open.firstIndex(where: { $0.id == id }).map { s.open.remove(at: $0) }
                 s.markEnded(id)
             } else {
                 call = s.open.popLast()
             }
             // 重复的结束（两个适配器都报告）找不到未结束调用，不会再次触发沮丧。
-            guard let call, s.taskActive else { break }
+            guard let call, s.taskActive else { return }
+            s.latestWorkTs = max(s.latestWorkTs, e.ts)
+            s.lastEventAt = max(s.lastEventAt, now)
             // A received answer ends the question pose immediately. It must not
             // linger as the most recently completed tool during the grace period.
             s.lastToolState = call.state == .question_for_user ? nil : call.state
@@ -381,11 +421,13 @@ public final class ActivityRouter {
             }
 
         case .thinking:
-            if e.ts < s.taskEndedTs { return }
+            if e.ts < s.latestWorkTs || e.ts <= s.taskEndedTs { return }
             ensureActive(s, now: now, ts: e.ts)
+            s.latestWorkTs = max(s.latestWorkTs, e.ts)
+            s.finalAnswerAt = nil
 
         case .finalAnswer:
-            if e.ts < s.taskEndedTs { return }
+            if e.ts < s.latestWorkTs || e.ts <= s.taskEndedTs { return }
             ensureActive(s, now: now, ts: e.ts)
             s.finalAnswerAt = now
 
@@ -407,6 +449,8 @@ public final class ActivityRouter {
         case .sourceLost:
             break
         }
+        // Ignored late/duplicate records and title-only metadata are not heartbeats.
+        if e.kind != .sessionTitle { s.lastEventAt = max(s.lastEventAt, now) }
     }
 
     /// 在任务中途才开始跟随（或开始事件丢失）时，由其他事件隐式开启任务。
@@ -447,12 +491,14 @@ public final class ActivityRouter {
             // 用户点击或让对应聊天显示在屏幕上后，把这一轮记为已读。
             // 举牌只发生在任务刚结束时，所以启动时回放到的旧记录不会举牌。
             // 那条聊天正开在眼前：答完的结果他自己看得见，不举牌；已经举着的也就此放下。
-            let inSight = isChatVisible(s.id)
+            // 以提问收尾的那一轮举问题牌：看见了不算答了，开在眼前也照举。
+            let raised: PetState = s.endQuestion == nil ? .task_complete : .question_for_user
+            let inSight = isChatVisible(s.id) && s.endQuestion == nil
             if s.sign == .raised {
                 if inSight {
                     if arming { s.sign = .dismissed }
                 } else {
-                    return .task_complete
+                    return raised
                 }
             } else if s.sign == .none && age < config.completeArmMs {
                 if inSight {
@@ -462,7 +508,7 @@ public final class ActivityRouter {
                         s.sign = .raised
                         s.signRaisedAt = now
                     }
-                    return .task_complete
+                    return raised
                 }
             }
         }
@@ -499,7 +545,8 @@ public final class ActivityRouter {
     private func attentionRank(_ s: SessionModel, now: Double) -> Int? {
         if waitingForUser(s, now: now) { return 0 }
         if failedPending(s, now: now) { return 1 }
-        if completionPending(s, now: now) && !signOverdue(s, now: now) { return 2 }
+        // 以提问收尾的和“等你回答”同档；晾过头了一样先让位。
+        if completionPending(s, now: now) && !signOverdue(s, now: now) { return s.endQuestion == nil ? 2 : 0 }
         return nil
     }
 
@@ -518,7 +565,7 @@ public final class ActivityRouter {
             let age = now - end
             guard age >= config.respondHoldMs, age < config.completeArmMs else { continue }
             // 那条聊天正开在眼前：人已经看见了，这一轮就不举牌（也不进身侧那叠卡）。
-            if isChatVisible(s.id) {
+            if isChatVisible(s.id) && s.endQuestion == nil {
                 s.sign = .dismissed
                 continue
             }
@@ -613,6 +660,12 @@ public final class ActivityRouter {
     /// 这条聊天是哪一家的（`PetEvent.source`）。点举牌要按家分路：只有 Claude 和 Codex 能跳回聊天。
     public func sourceOfSession(_ id: String) -> String? { sessions[id]?.source }
 
+    public func sourceSessionID(_ id: String) -> String { sessions[id]?.rawID ?? id }
+
+    public func routingSessionID(source: String, session: String) -> String? {
+        routingIDs[SourceSession(source: source, session: session)]
+    }
+
     public func pinSession(_ id: String?, now: Double) -> Bool {
         temporarySession = nil
         if let id {
@@ -651,6 +704,14 @@ public final class ActivityRouter {
         return f
     }
 
+    /// 这一轮以提问收尾、正举着问题牌的会话 ID。和勾选卡一样：点她跳到这条聊天并放下牌子
+    /// （那一轮已经结束，没有哪次调用会替它收牌）。
+    public var handoffQuestionSession: String? {
+        guard displayed == .question_for_user, let f = focusedSession, let s = sessions[f],
+              s.sign == .raised, s.endQuestion != nil else { return nil }
+        return f
+    }
+
     /// 正立着问号卡的会话 ID：点击雪绪时跳到这条聊天去回答。没在问时为 nil。
     /// 和勾选卡不同，点了不收卡：问题还等着你答，卡片等 AskUserQuestion 结束自己收。
     public var askingSession: String? {
@@ -665,7 +726,8 @@ public final class ActivityRouter {
         guard displayed == .question_for_user, let f = focusedSession, let s = sessions[f],
               let call = s.open.last(where: { $0.state == .question_for_user }),
               let question = call.question else { return nil }
-        return PendingQuestion(session: f, callID: call.id, question: question)
+        return PendingQuestion(session: f, callID: call.id, question: question,
+                               source: s.source, generation: call.generation, targetSession: s.rawID)
     }
 
     /// 等着你答的一道题：`callID` 是那次工具调用的 ID，换了一道题它就变，
@@ -674,12 +736,30 @@ public final class ActivityRouter {
         public let session: String
         public let callID: String
         public let question: PetQuestion
+        public let source: String
+        public let generation: String
+        public let targetSession: String
 
-        public init(session: String, callID: String, question: PetQuestion) {
+        public init(session: String, callID: String, question: PetQuestion, source: String = "", generation: String = "", targetSession: String? = nil) {
             self.session = session
             self.callID = callID
             self.question = question
+            self.source = source
+            self.generation = generation
+            self.targetSession = targetSession ?? session
         }
+    }
+
+    /// A callback may outlive its chat's turn, a reset, or a reused call ID.
+    public func containsQuestion(_ pending: PendingQuestion) -> Bool {
+        guard let session = sessions[pending.session], session.source == pending.source else { return false }
+        return session.open.contains { $0.id == pending.callID && $0.generation == pending.generation && $0.question == pending.question }
+    }
+
+    @discardableResult
+    public func acknowledgeQuestion(_ pending: PendingQuestion, now: Double) -> Bool {
+        guard containsQuestion(pending) else { return false }
+        return acknowledgeQuestion(session: pending.session, callID: pending.callID, now: now)
     }
 
     /// The provider confirmed this exact answer. Retire its question before
@@ -740,6 +820,7 @@ public final class ActivityRouter {
 
     public func reset(now: Double) {
         sessions.removeAll()
+        routingIDs.removeAll()
         openChatSession = nil
         visibleChatSessions.removeAll()
         focusedSession = nil
@@ -770,7 +851,8 @@ public final class ActivityRouter {
             current = s.taskActive ? tr("Writing the answer", "整理回答") : tr("Answered", "已回答")
         case .idle, .question_for_user:
             // 问号卡也能点（跳到这条聊天去回答），和勾选卡一样在气泡里说一声，不然没人知道能点。
-            current = tr("Your turn · click to open", "\(s.open.last(where: { $0.state == .question_for_user })?.detail ?? "等你回答") · 点她跳过去")
+            let asked = s.endQuestion.flatMap { $0.isEmpty ? nil : $0 }
+            current = tr("\(asked ?? "Your turn") · click to open", "\(s.open.last(where: { $0.state == .question_for_user })?.detail ?? asked ?? "等你回答") · 点她跳过去")
         case .task_complete:
             current = tr("Done · click to open", "已完成 · 点她跳过去")
         case .thinking:

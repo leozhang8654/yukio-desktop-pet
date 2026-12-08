@@ -54,6 +54,45 @@ class GlanceTests(unittest.TestCase):
         finally:store.close()
     def detail(self):return self.glance.detail('codex',self.key)
 
+    def test_client_scaffolding_is_not_a_user_request(self):
+        for context in ('<system-reminder>Use a scratch workspace.</system-reminder>',
+                        '<task-notification><summary>A subscription paused.</summary></task-notification>',
+                        'This session is being continued from a previous conversation that ran out of context. Old task summary.',
+                        '[Request interrupted by user for tool use]',
+                        '<system-reminder>Truncated client title…'):
+            with self.subTest(context=context):self.assertEqual(user_text(context),'')
+        self.assertEqual(user_text('<system-reminder>Internal note.</system-reminder>\n请修复聊天列表。'),'请修复聊天列表。')
+        self.assertEqual(user_text('请解释 system-reminder 是什么。'),'请解释 system-reminder 是什么。')
+
+    def test_bad_client_title_uses_real_request_after_context_and_tool_rows(self):
+        self.rows = [self.rows[0]] + [dict(type='response_item',payload=dict(type='message',role='user',content=[dict(type='input_text',text='<system-reminder>Internal note.</system-reminder>')])) for _ in range(8)] + self.rows[1:]
+        self.write();self.ingest()
+        (self.root/'session_index.jsonl').write_text(json.dumps(dict(id='chat-one',thread_name='<system-reminder>Internal note…'))+'\n')
+        self.key=self.history.groups('codex')['groups'][0]['key']
+        card=self.glance.cards()['cards'][0];detail=self.detail()
+        self.assertIn('请简化首页',card['title']);self.assertEqual(card['title'],detail['title'])
+        for value in (card['title'],detail['goal'],str(detail['work_notes'])):
+            self.assertNotIn('system-reminder',value);self.assertNotIn('Internal note',value)
+
+    def test_attached_image_envelopes_do_not_leak_into_the_short_request(self):
+        request='请修正重复聊天。\n<image name=[Image #1] path="/private/'+('long-folder/'*60)+'screenshot.png">Attachment context only.</image>\n也要核对 Claude。'
+        self.rows[2]['payload']['content'][0]['text']=request
+        self.write();self.ingest();self.key=self.history.groups('codex')['groups'][0]['key']
+        detail=self.detail()
+        self.assertEqual(user_text(request),'请修正重复聊天。 也要核对 Claude。')
+        for value in (detail['goal'],detail['goal_short']):
+            self.assertIn('核对 Claude',value);self.assertNotIn('<image',value);self.assertNotIn('path=',value)
+        self.assertEqual(user_text('请解释 HTML 中的 <image> 元素。'),'请解释 HTML 中的 <image> 元素。')
+
+    def test_fallback_title_does_not_change_when_opening_a_long_chat(self):
+        (self.root/'session_index.jsonl').unlink()
+        def message(text,role='user'):
+            return dict(type='response_item',payload=dict(type='message',role=role,content=[dict(type='input_text',text=text)]))
+        self.rows=[self.rows[0]]+[message('<system-reminder>Context only.</system-reminder>') for _ in range(35)]+[message('请修复聊天列表。')]+[message('正在检查。','assistant') for _ in range(120)]+[message('还要保留搜索。')]
+        self.write();self.ingest();self.key=self.history.groups('codex')['groups'][0]['key']
+        self.assertEqual(self.glance.cards()['cards'][0]['title'],'请修复聊天列表')
+        self.assertEqual(self.detail()['title'],'请修复聊天列表')
+
     def test_title_goal_file_and_reason_have_concrete_content(self):
         d=self.detail();self.assertEqual(d['title'],'简化雪绪首页');self.assertIn('简化首页',d['goal']);self.assertTrue(d['content'].startswith('我先查看入口文件。'));self.assertIn('还没看到结果',d['content']);self.assertIn('main.py',str(d['results']))
         self.assertIn('保留原来的使用方式',d['reason']);self.assertEqual(d['reason_basis'],'assistant')
@@ -107,6 +146,47 @@ class GlanceTests(unittest.TestCase):
 
     def test_missing_source_still_names_chat_without_inventing_content(self):
         self.path.unlink();d=self.detail();self.assertEqual(d['title'],'简化雪绪首页');self.assertTrue(d['source_unavailable']);self.assertFalse(d['evidence'])
+
+    def test_navigation_hides_missing_source_and_restores_it_when_readable(self):
+        self.assertEqual(len(self.glance.cards()['cards']),1)
+        parked=self.path.with_suffix('.parked');self.path.rename(parked)
+        before=self.db.read_bytes()
+        self.assertEqual(self.glance.cards()['cards'],[])
+        self.assertEqual(len(self.history.groups('codex')['groups']),1)
+        parked.rename(self.path)
+        self.assertEqual(self.glance.cards()['cards'][0]['session_id'],'chat-one')
+        self.assertEqual(self.db.read_bytes(),before)
+
+    def test_navigation_hides_named_metadata_and_system_only_chats(self):
+        self.rows=[self.rows[0],dict(type='response_item',payload=dict(type='message',role='user',content=[dict(type='input_text',text='<system-reminder>Internal context only.</system-reminder>')]))]
+        self.write();self.ingest()
+        self.assertEqual(self.glance.cards()['cards'],[])
+        self.rows.append(dict(type='response_item',payload=dict(type='message',role='user',content=[dict(type='input_text',text='好')])) )
+        self.write();self.ingest()
+        self.assertEqual(len(self.glance.cards()['cards']),1)
+
+    def test_navigation_retains_readable_opening_when_recent_records_have_no_text(self):
+        self.rows=[self.rows[0],self.rows[2]]+[dict(type='event_msg',payload=dict(type='token_count')) for _ in range(100)]
+        self.write();self.ingest()
+        self.assertEqual(self.glance.cards()['cards'][0]['session_id'],'chat-one')
+
+    def test_navigation_retains_public_assistant_only_chat_but_not_reasoning_only(self):
+        self.rows=[self.rows[0],self.rows[3]]+[dict(type='event_msg',payload=dict(type='token_count')) for _ in range(100)]
+        self.write();self.ingest()
+        self.assertEqual(len(self.glance.cards()['cards']),1)
+        self.rows[1]['payload']['phase']='analysis'
+        self.write();self.ingest()
+        self.assertEqual(self.glance.cards()['cards'],[])
+
+    def test_empty_recent_chats_do_not_displace_older_readable_chat(self):
+        store=ActivityHistory(self.db)
+        try:
+            for i in range(55):
+                path=self.sources/('empty-'+str(i)+'.jsonl')
+                path.write_text(json.dumps(dict(type='session_meta',payload=dict(id='empty-'+str(i))))+'\n')
+                store.ingest(path)
+        finally:store.close()
+        self.assertEqual([c['session_id'] for c in self.glance.cards()['cards']],['chat-one'])
 
     def test_client_title_database_is_closed_after_read(self):
         from unittest.mock import patch
@@ -317,7 +397,7 @@ class GlanceTests(unittest.TestCase):
         self.write();self.ingest();self.assertEqual(self.detail()['status'],'刚有新活动')
 
     def test_helper_chats_are_identified_and_follow_main_chats(self):
-        p=self.sources/'helper.jsonl';p.write_text(json.dumps(dict(type='session_meta',timestamp='2026-10-24T12:00:00Z',payload=dict(id='helper',source=dict(subagent=dict(thread_spawn=dict(parent_thread_id='chat-one')))) ))+'\n')
+        p=self.sources/'helper.jsonl';p.write_text(json.dumps(dict(type='session_meta',timestamp='2026-10-24T12:00:00Z',payload=dict(id='helper',source=dict(subagent=dict(thread_spawn=dict(parent_thread_id='chat-one')))) ))+'\n'+json.dumps(dict(type='response_item',payload=dict(type='message',role='user',content=[dict(type='input_text',text='检查首页')])) )+'\n')
         store=ActivityHistory(self.db)
         try:store.ingest(p)
         finally:store.close()
@@ -514,3 +594,115 @@ class GlanceTests(unittest.TestCase):
     def test_polite_acknowledgement_is_not_the_current_work_headline(self):
         self.rows.append(dict(type='response_item',payload=dict(type='message',role='assistant',phase='commentary',content=[dict(type='output_text',text='不会停。正在把前面的进展和当前步骤联系起来。')])));self.write();self.ingest()
         self.assertEqual(self.detail()['content'],'正在把前面的进展和当前步骤联系起来。')
+
+
+class ClaudeFreshnessTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name);self.path=self.root/'current.jsonl';self.db=self.root/'history.sqlite'
+        self.rows=[self.message('user','先调整旧图标。')]
+
+    @staticmethod
+    def message(role,text,*,image_bytes=0):
+        content=([dict(type='image',source=dict(type='base64',data='IMAGE_NOT_FOR_MODEL'+('A'*image_bytes)))] if image_bytes else [])
+        content.append(dict(type='text',text=text))
+        return dict(type=role,sessionId='current',isSidechain=False,timestamp='2026-11-11T20:00:00Z',message=dict(role=role,content=content))
+
+    def noise(self,count,*,bytes_each=0):
+        for i in range(count):
+            self.rows.append(dict(type='user',sessionId='current',isSidechain=False,
+                message=dict(role='user',content=[dict(type='tool_result',tool_use_id='call-'+str(i),content='TOOL_NOT_SPEECH'+('x'*bytes_each))])))
+
+    def prepare(self):
+        self.path.write_text(''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in self.rows))
+        store=ActivityHistory(self.db)
+        try:
+            while True:
+                result=store.ingest(self.path,source_format='claude')
+                if result['offset']>=self.path.stat().st_size:break
+        finally:store.close()
+        self.history=HistoryView({'claude':self.db});self.view=GlanceView(self.history,{'claude':self.root})
+        self.key=self.history.groups('claude')['groups'][0]['key']
+        return self.view.detail('claude',self.key)
+
+    def test_image_attachment_does_not_hide_the_latest_request_from_model(self):
+        from work_understanding import WorkUnderstanding
+        self.rows.append(self.message('user','移除路边标志，给收集物增加声音。',image_bytes=330000))
+        self.rows.append(self.message('assistant','正在检查收集声音，稍后核对画面。'))
+        detail=self.prepare()
+        self.assertEqual(detail['goal_short'],'移除路边标志，给收集物增加声音。')
+        _,payload,_=WorkUnderstanding(self.view).prepared('claude',self.key)
+        self.assertIn('给收集物增加声音',encode(payload));self.assertNotIn('IMAGE_NOT_FOR_MODEL',encode(payload))
+        self.assertIn('正在检查收集声音',encode(payload))
+
+    def test_tool_receipts_cannot_evict_public_requests_and_progress(self):
+        from work_understanding import WorkUnderstanding
+        self.rows.extend(self.message('assistant','较早的公开进展 '+str(i)) for i in range(35))
+        self.rows.append(self.message('user','现在改为检查声音。'))
+        self.rows.append(self.message('assistant','已开始检查声音，结果尚未确认。'))
+        self.noise(420)
+        detail=self.prepare()
+        self.assertEqual(detail['goal_short'],'现在改为检查声音。')
+        self.assertIn('检查声音',detail['content'])
+        _,payload,_=WorkUnderstanding(self.view).prepared('claude',self.key)
+        self.assertIn('已开始检查声音',encode(payload));self.assertNotIn('TOOL_NOT_SPEECH',encode(payload))
+
+    def test_large_tool_records_do_not_spend_the_public_speech_budget(self):
+        self.rows.append(self.message('user','检查新的收集声音。',image_bytes=330000))
+        self.noise(30,bytes_each=180000)
+        self.assertEqual(self.prepare()['goal_short'],'检查新的收集声音。')
+
+    def test_changed_latest_request_cannot_fall_back_to_the_old_task(self):
+        from work_understanding import WorkUnderstanding
+        self.rows.append(self.message('user','现在检查收集声音。'))
+        self.prepare()
+        self.path.write_bytes(self.path.read_bytes().replace('现在检查收集声音。'.encode(),'现在修改收集声音。'.encode()))
+        detail=self.view.detail('claude',self.key)
+        self.assertTrue(detail['latest_request_unavailable'])
+        self.assertNotIn('旧图标',detail['goal_short']);self.assertNotIn('goal',detail['evidence'])
+        _,payload,_=WorkUnderstanding(self.view).prepared('claude',self.key)
+        self.assertTrue(all('旧图标' not in fact['excerpt'] for fact in payload['facts']))
+        self.assertIn('较新的要求',encode(payload))
+
+    def test_acknowledgement_cannot_recover_a_missing_request(self):
+        self.rows.append(self.message('user','现在检查收集声音。'))
+        self.rows.append(self.message('user','继续。'))
+        self.prepare()
+        self.path.write_bytes(self.path.read_bytes().replace('现在检查收集声音。'.encode(),'现在修改收集声音。'.encode()))
+        detail=self.view.detail('claude',self.key)
+        self.assertTrue(detail['latest_request_unavailable'])
+        self.assertEqual(detail['work_notes']['requests'],[])
+
+    def test_public_speech_budget_stays_bounded_and_missing_goal_is_explicit(self):
+        from unittest.mock import patch
+        from source_context import MAX_SPEECH_READ
+        self.rows.append(self.message('user','检查新的收集声音。',image_bytes=330000))
+        self.prepare()
+        # Exercise the real budget boundary without an enormous test fixture.
+        self.assertLessEqual(MAX_SPEECH_READ,8*1024*1024+1)
+        with patch('source_context.MAX_SPEECH_READ',300000):detail=self.view.detail('claude',self.key)
+        self.assertTrue(detail['latest_request_unavailable'])
+        self.assertTrue(detail['partial']);self.assertNotIn('goal',detail['evidence'])
+
+    def test_large_public_record_still_excludes_reasoning_and_images(self):
+        from work_understanding import WorkUnderstanding
+        self.rows.append(self.message('user','检查新的收集声音。',image_bytes=330000))
+        assistant=self.message('assistant','正在检查声音。')
+        assistant['message']['content'].insert(0,dict(type='thinking',thinking='PRIVATE_REASONING_NOT_FOR_MODEL'))
+        self.rows.append(assistant)
+        self.prepare()
+        _,payload,_=WorkUnderstanding(self.view).prepared('claude',self.key)
+        self.assertIn('正在检查声音',encode(payload))
+        self.assertNotIn('PRIVATE_REASONING_NOT_FOR_MODEL',encode(payload))
+        self.assertNotIn('IMAGE_NOT_FOR_MODEL',encode(payload))
+
+    def test_public_progress_invalidates_the_work_explanation(self):
+        from work_understanding import WorkUnderstanding
+        self.rows.append(self.message('user','检查收集声音。'));self.prepare()
+        before=WorkUnderstanding(self.view).detail('claude',self.key)['revision']
+        with self.path.open('a') as stream:stream.write(json.dumps(self.message('assistant','音效修改完成，正在检查音量。'),ensure_ascii=False)+'\n')
+        store=ActivityHistory(self.db)
+        try:store.ingest(self.path,source_format='claude')
+        finally:store.close()
+        after,payload,_=WorkUnderstanding(self.view).prepared('claude',self.key)
+        self.assertNotEqual(before,after['revision']);self.assertIn('正在检查音量',encode(payload))

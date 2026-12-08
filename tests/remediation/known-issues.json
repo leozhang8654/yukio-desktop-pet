@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "source_commit": "64f6ba03bd5477dd627f5f5a3b2ca6dc7a5aac0c",
+  "description": "逐项登记的修前差异；不能扩大为整个测试忽略。观察值变化或已知失败消失，都要求人工复核并更新登记。",
+  "failures": [],
+  "resolution_note": "阶段 3.1 按原有预期复查，11 处旧差异全部消失；保留修前登记，不再用于忽略失败。",
+  "resolved_registry": "resolved-stage2-issues.json"
+}

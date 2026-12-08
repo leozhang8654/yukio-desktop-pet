@@ -1,6 +1,18 @@
 import AppKit
 import YukioCore
 
+/// Shares the workbench's paper, sage and pine palette. Controls stay native.
+private enum SettingsStyle {
+    static let canvas = NSColor(calibratedRed: 0.953, green: 0.969, blue: 0.961, alpha: 1)
+    static let paper = NSColor.white
+    static let sage = NSColor(calibratedRed: 0.902, green: 0.941, blue: 0.918, alpha: 1)
+    static let pine = NSColor(calibratedRed: 0.165, green: 0.400, blue: 0.325, alpha: 1)
+    static let ink = NSColor(calibratedRed: 0.141, green: 0.220, blue: 0.196, alpha: 1)
+    static let secondary = NSColor(calibratedRed: 0.322, green: 0.408, blue: 0.369, alpha: 1)
+    static let border = NSColor(calibratedRed: 0.804, green: 0.863, blue: 0.831, alpha: 1)
+    static let inset: CGFloat = 20
+}
+
 /// 设置面板使用文字、系统控件和醒目的取消举牌图标。
 struct SettingsSnapshot {
     let status: String
@@ -19,9 +31,11 @@ struct SettingsSnapshot {
     var hideWhenIdle: Bool = true
     var skin: PetSkin = .yukio
     var englishStatus: String? = nil
+    var workbenchDisplayMode: WorkbenchDisplayMode = .quickLook
 }
 
 enum SettingsChange {
+    case workbenchDisplayMode(WorkbenchDisplayMode)
     case skin(PetSkin)
     case hideWhenIdle(Bool)
     case quit
@@ -53,34 +67,51 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
     private let outsideClickMonitor = SettingsOutsideClickMonitor()
 
     private final class ContentView: NSView {
-        var embedded = false
-        override var isFlipped: Bool { embedded }
+        var onLayout: (() -> Void)?
+        override var isFlipped: Bool { true }
+        override func layout() {
+            super.layout()
+            onLayout?()
+        }
     }
     private let root = ContentView()
     var onEmbeddedDone: (() -> Void)?
     var isTrackingPopup: Bool { trackingPopupMenu }
-    private var embeddedHeight: NSLayoutConstraint?
+    private var viewportConstraints: [NSLayoutConstraint] = []
 
-    func embeddedView() -> NSView {
-        guard embeddedHeight == nil else { return root }
-        root.embedded = true
+    func embeddedView() -> NSView { root }
+
+    func embed(in scrollView: NSScrollView) {
         window?.contentView = nil
-        for constraint in root.constraints where constraint.firstItem as? NSView === stack
-            && (constraint.firstAttribute == .leading || constraint.firstAttribute == .trailing) {
-            constraint.isActive = false
-        }
-        stack.widthAnchor.constraint(equalToConstant: 540).isActive = true
-        stack.centerXAnchor.constraint(equalTo: root.centerXAnchor).isActive = true
-        let height = root.heightAnchor.constraint(equalToConstant: contentHeight)
-        height.isActive = true; embeddedHeight = height
-        return root
+        configureScrollView(scrollView)
+    }
+
+    private func configureScrollView(_ scrollView: NSScrollView) {
+        NSLayoutConstraint.deactivate(viewportConstraints)
+        root.removeFromSuperview()
+        scrollView.documentView = root
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = true
+        scrollView.backgroundColor = SettingsStyle.canvas
+        let fillHeight = root.heightAnchor.constraint(equalTo: scrollView.contentView.heightAnchor)
+        fillHeight.priority = .defaultLow
+        viewportConstraints = [
+            root.widthAnchor.constraint(equalTo: scrollView.contentView.widthAnchor),
+            root.heightAnchor.constraint(greaterThanOrEqualTo: scrollView.contentView.heightAnchor),
+            fillHeight,
+        ]
+        NSLayoutConstraint.activate(viewportConstraints)
     }
     private let stack = NSStackView()
-    private let categoryPicker = NSSegmentedControl()
-    private let categoryHost = NSView()
+    private let categoryHost = NSStackView()
     private var categoryPanes: [NSStackView] = []
-    private var categoryHeight: NSLayoutConstraint?
-    private var contentHeight: CGFloat = 620
+    private var columnCount = 0
+    private let actionBar = NSStackView()
+    private let quickActions = NSStackView()
+    private let closingActions = NSStackView()
+    private let actionSpacer = NSView()
 
     private let brandLabel = NSTextField(labelWithString: "YUKIO")
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
@@ -100,8 +131,10 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
     private let startupSwitch = NSSwitch()
     private let startupHint = NSTextField(wrappingLabelWithString: "")
     private let loginItemsButton = NSButton()
-    private let startupHeading = NSTextField(labelWithString: "")
     private let languageTitle = NSTextField(labelWithString: "")
+    private let workbenchDisplayTitle = NSTextField(labelWithString: "")
+    private let workbenchDisplayPicker = NSSegmentedControl(labels: ["", ""], trackingMode: .selectOne, target: nil, action: nil)
+    private let workbenchDisplayHint = NSTextField(wrappingLabelWithString: "")
 
     private let followSwitch = NSSwitch()
     private let providerPopup = NSPopUpButton()
@@ -133,8 +166,8 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
 
     init() {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 420, height: 770),
-            styleMask: [.titled, .closable, .nonactivatingPanel],
+            contentRect: NSRect(x: 0, y: 0, width: 1100, height: 650),
+            styleMask: [.titled, .closable, .resizable, .nonactivatingPanel],
             backing: .buffered,
             defer: false
         )
@@ -144,7 +177,8 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
         panel.hidesOnDeactivate = false
         panel.isMovableByWindowBackground = true
         panel.appearance = NSAppearance(named: .aqua)
-        panel.backgroundColor = NSColor(calibratedWhite: 0.965, alpha: 1)
+        panel.backgroundColor = SettingsStyle.canvas
+        panel.minSize = NSSize(width: 540, height: 420)
         super.init(window: panel)
         panel.delegate = self
         buildUI()
@@ -223,6 +257,11 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
         sync(languagePopup, items: [("English", UILanguage.english.rawValue),
                                     (tr("Chinese (Simplified)", "中文"), UILanguage.chinese.rawValue)])
         select(languagePopup, value: snapshot.language.rawValue)
+        for (index, mode) in WorkbenchDisplayMode.allCases.enumerated() {
+            workbenchDisplayPicker.setLabel(mode.title(chinese: displayLanguage == .chinese), forSegment: index)
+            if mode == snapshot.workbenchDisplayMode { workbenchDisplayPicker.selectedSegment = index }
+        }
+        workbenchDisplayHint.stringValue = snapshot.workbenchDisplayMode.detail(chinese: displayLanguage == .chinese)
         demoButton.title = snapshot.demoPlaying ? tr("Stop demo", "停止演示") : tr("Play demo", "播放演示")
         hideButton.title = snapshot.hidden ? tr("Show Yukio", "显示雪绪") : tr("Hide Yukio", "收起雪绪")
         updateSettingsLayout()
@@ -267,105 +306,149 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
 
     private func buildUI() {
         guard let window else { return }
-        window.contentView = root
+        let scrollView = NSScrollView(frame: NSRect(x: 0, y: 0, width: 1100, height: 650))
+        window.contentView = scrollView
         root.translatesAutoresizingMaskIntoConstraints = false
+        configureScrollView(scrollView)
+        root.onLayout = { [weak self] in self?.updateSettingsLayout() }
         root.wantsLayer = true
-        root.layer?.backgroundColor = NSColor(calibratedWhite: 0.965, alpha: 1).cgColor
+        root.layer?.backgroundColor = SettingsStyle.canvas.cgColor
         stack.setAccessibilityIdentifier("settingsContentStack")
-        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 18
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 24
         stack.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 30),
-            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -30),
-            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 28),
+            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 24),
+            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -24),
+            stack.topAnchor.constraint(equalTo: root.topAnchor, constant: 24),
             stack.bottomAnchor.constraint(lessThanOrEqualTo: root.bottomAnchor, constant: -24),
         ])
-        brandLabel.font = .systemFont(ofSize: 23, weight: .semibold)
-        brandLabel.textColor = .labelColor
-        statusLabel.font = .systemFont(ofSize: 12); statusLabel.textColor = .secondaryLabelColor
+        brandLabel.font = .systemFont(ofSize: 28, weight: .semibold)
+        brandLabel.textColor = SettingsStyle.ink
+        statusLabel.font = .systemFont(ofSize: 13); statusLabel.textColor = SettingsStyle.secondary
         statusLabel.maximumNumberOfLines = 2
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let identity = NSStackView(views: [brandLabel, statusLabel])
-        identity.orientation = .vertical; identity.alignment = .leading; identity.spacing = 7
-        identity.widthAnchor.constraint(equalToConstant: 540).isActive = true
+        identity.orientation = .vertical; identity.alignment = .leading; identity.spacing = 8
+        statusLabel.widthAnchor.constraint(equalTo: identity.widthAnchor).isActive = true
         stack.addArrangedSubview(identity)
-        categoryPicker.segmentCount = 3; categoryPicker.selectedSegment = 0
-        categoryPicker.trackingMode = .selectOne
-        categoryPicker.target = self; categoryPicker.action = #selector(settingsCategoryChanged)
-        categoryPicker.setAccessibilityIdentifier("settingsCategoryPicker")
-        categoryPicker.widthAnchor.constraint(equalToConstant: 540).isActive = true
-        categoryPicker.heightAnchor.constraint(equalToConstant: 34).isActive = true
-        stack.addArrangedSubview(categoryPicker)
+        identity.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
 
         let sliderGroup = NSStackView(views: [scaleSlider, scaleReadout])
         sliderGroup.orientation = .horizontal; sliderGroup.alignment = .centerY; sliderGroup.spacing = 10
-        scaleSlider.widthAnchor.constraint(equalToConstant: 170).isActive = true
+        scaleSlider.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        scaleSlider.widthAnchor.constraint(greaterThanOrEqualToConstant: 100).isActive = true
         scaleReadout.widthAnchor.constraint(equalToConstant: 46).isActive = true
         scaleReadout.alignment = .right
-        scaleReadout.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        scaleReadout.textColor = .secondaryLabelColor
-        lowerSignButton.widthAnchor.constraint(equalToConstant: 508).isActive = true
-        lowerSignButton.heightAnchor.constraint(equalToConstant: 72).isActive = true
+        scaleReadout.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        scaleReadout.textColor = SettingsStyle.pine
+        lowerSignButton.heightAnchor.constraint(equalToConstant: 44).isActive = true
         browserChatButton.bezelStyle = .rounded
         browserChatButton.target = self; browserChatButton.action = #selector(browserChatPermission)
         browserChatButton.setAccessibilityIdentifier("browserChatPermissionButton")
-        startupHint.font = .systemFont(ofSize: 12); startupHint.textColor = .secondaryLabelColor
-        startupHint.widthAnchor.constraint(equalToConstant: 508).isActive = true
-        let updateActions = NSStackView(views: [updateButton, NSView(), quitButton])
-        updateActions.orientation = .horizontal; updateActions.alignment = .centerY
-        updateActions.widthAnchor.constraint(equalToConstant: 508).isActive = true
+        startupHint.font = .systemFont(ofSize: 13); startupHint.textColor = SettingsStyle.secondary
+        startupHint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        startupHint.setAccessibilityIdentifier("startupApprovalHint")
+        workbenchDisplayHint.font = .systemFont(ofSize: 13)
+        workbenchDisplayHint.textColor = SettingsStyle.secondary
+        workbenchDisplayHint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        workbenchDisplayHint.setAccessibilityIdentifier("workbenchDisplayHint")
         categoryPanes = [
-            settingsGroup(displayHeading, [row(title: skinTitle, control: skinPopup, controlWidth: 244), row(title: scaleTitle, control: sliderGroup, controlWidth: 244), row(title: idleHideTitle, control: idleHideSwitch), row(title: bubbleTitle, control: bubbleSwitch), lowerSignButton]),
-            settingsGroup(followingHeading, [row(title: followTitle, control: followSwitch), row(title: providerTitle, control: providerPopup, controlWidth: 244), row(title: chatTitle, control: chatPopup, controlWidth: 244), row(title: cardsTitle, control: cardsSwitch), row(title: questionTitle, control: questionSwitch), browserChatButton]),
-            settingsGroup(interfaceHeading, [row(title: languageTitle, control: languagePopup, controlWidth: 244), row(title: startupTitle, control: startupSwitch), startupHint, loginItemsButton, row(title: updateTitle, control: updateSwitch), updateActions])
+            settingsGroup(displayHeading, symbol: "person.crop.square", [row(title: skinTitle, control: skinPopup, stacked: true), row(title: scaleTitle, control: sliderGroup, stacked: true), divider(), row(title: idleHideTitle, control: idleHideSwitch), row(title: bubbleTitle, control: bubbleSwitch)]),
+            settingsGroup(followingHeading, symbol: "bubble.left.and.bubble.right", [row(title: followTitle, control: followSwitch), row(title: providerTitle, control: providerPopup, stacked: true), row(title: chatTitle, control: chatPopup, stacked: true), divider(), row(title: cardsTitle, control: cardsSwitch), row(title: questionTitle, control: questionSwitch), browserChatButton]),
+            settingsGroup(interfaceHeading, symbol: "slider.horizontal.3", [row(title: languageTitle, control: languagePopup), row(title: workbenchDisplayTitle, control: workbenchDisplayPicker), workbenchDisplayHint, divider(), row(title: startupTitle, control: startupSwitch), startupHint, loginItemsButton, row(title: updateTitle, control: updateSwitch), updateButton], spacing: 6)
         ]
-        categoryHost.translatesAutoresizingMaskIntoConstraints = false
-        categoryHost.widthAnchor.constraint(equalToConstant: 540).isActive = true
-        let height = categoryHost.heightAnchor.constraint(equalToConstant: 370)
-        height.isActive = true; categoryHeight = height
+        categoryHost.orientation = .vertical; categoryHost.alignment = .leading; categoryHost.spacing = 16
         stack.addArrangedSubview(categoryHost)
-        for (index, pane) in categoryPanes.enumerated() {
-            pane.translatesAutoresizingMaskIntoConstraints = false; categoryHost.addSubview(pane)
-            pane.isHidden = index != 0
-            NSLayoutConstraint.activate([pane.leadingAnchor.constraint(equalTo: categoryHost.leadingAnchor), pane.trailingAnchor.constraint(equalTo: categoryHost.trailingAnchor), pane.topAnchor.constraint(equalTo: categoryHost.topAnchor)])
+        categoryHost.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        for (pane, identifier) in zip(categoryPanes, ["appearanceSettingsGroup", "chatSettingsGroup", "generalSettingsGroup"]) {
+            pane.setAccessibilityIdentifier(identifier)
         }
-        let buttons = NSStackView(views: [hideButton, resetButton, demoButton, NSView(), doneButton])
-        buttons.orientation = .horizontal; buttons.alignment = .centerY; buttons.spacing = 10
-        buttons.widthAnchor.constraint(equalToConstant: 540).isActive = true
-        stack.addArrangedSubview(buttons)
+        for (heading, identifier) in zip([displayHeading, followingHeading, interfaceHeading], ["appearanceSettingsHeading", "chatSettingsHeading", "generalSettingsHeading"]) {
+            heading.setAccessibilityIdentifier(identifier)
+        }
+        quickActions.setViews([lowerSignButton, hideButton, resetButton, demoButton], in: .center)
+        quickActions.orientation = .horizontal; quickActions.alignment = .centerY; quickActions.spacing = 12
+        closingActions.setViews([quitButton, doneButton], in: .center)
+        closingActions.orientation = .horizontal; closingActions.alignment = .centerY; closingActions.spacing = 12
+        actionBar.setViews([quickActions, actionSpacer, closingActions], in: .center)
+        actionBar.orientation = .horizontal; actionBar.alignment = .centerY; actionBar.spacing = 12
+        actionBar.setAccessibilityIdentifier("settingsActionBar")
+        let footer = NSStackView(views: [divider(), actionBar])
+        footer.orientation = .vertical; footer.alignment = .leading; footer.spacing = 16
+        stack.addArrangedSubview(footer)
+        footer.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        for view in footer.arrangedSubviews { view.widthAnchor.constraint(equalTo: footer.widthAnchor).isActive = true }
         configureActions()
+        updateSettingsLayout()
     }
 
-    private func settingsGroup(_ heading: NSTextField, _ controls: [NSView]) -> NSStackView {
-        let pane = NSStackView(views: [heading] + controls)
-        pane.orientation = .vertical; pane.alignment = .leading; pane.spacing = 12
-        pane.edgeInsets = NSEdgeInsets(top: 20, left: 16, bottom: 20, right: 16)
-        pane.wantsLayer = true; pane.layer?.backgroundColor = NSColor.white.cgColor
-        pane.layer?.cornerRadius = 12; pane.layer?.borderWidth = 1
-        pane.layer?.borderColor = NSColor(calibratedWhite: 0.88, alpha: 1).cgColor
+    private func divider() -> NSView {
+        let line = NSView(); line.wantsLayer = true
+        line.layer?.backgroundColor = SettingsStyle.border.cgColor
+        line.heightAnchor.constraint(equalToConstant: 1).isActive = true
+        line.setAccessibilityElement(false)
+        return line
+    }
+
+    private func settingsGroup(_ heading: NSTextField, symbol: String, _ controls: [NSView], spacing: CGFloat = 12) -> NSStackView {
+        let icon = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage())
+        icon.contentTintColor = SettingsStyle.pine; icon.setAccessibilityElement(false)
+        icon.widthAnchor.constraint(equalToConstant: 22).isActive = true
+        icon.heightAnchor.constraint(equalToConstant: 22).isActive = true
+        let header = NSStackView(views: [icon, heading, NSView()])
+        header.orientation = .horizontal; header.alignment = .centerY; header.spacing = 10
+        header.edgeInsets = NSEdgeInsets(top: 16, left: SettingsStyle.inset, bottom: 16, right: SettingsStyle.inset)
+        header.heightAnchor.constraint(equalToConstant: 54).isActive = true
+        header.wantsLayer = true; header.layer?.backgroundColor = SettingsStyle.sage.cgColor
+        let body = NSStackView(views: controls)
+        body.orientation = .vertical; body.alignment = .leading; body.spacing = spacing
+        body.setHuggingPriority(.required, for: .vertical)
+        body.edgeInsets = NSEdgeInsets(top: 16, left: SettingsStyle.inset, bottom: 20, right: SettingsStyle.inset)
+        for view in controls { view.widthAnchor.constraint(equalTo: body.widthAnchor, constant: -2 * SettingsStyle.inset).isActive = true }
+        let pane = NSStackView(views: [header, body])
+        pane.orientation = .vertical; pane.alignment = .leading; pane.spacing = 0
+        pane.setHuggingPriority(.required, for: .vertical)
+        pane.wantsLayer = true; pane.layer?.backgroundColor = SettingsStyle.paper.cgColor
+        pane.layer?.cornerRadius = 12; pane.layer?.masksToBounds = true; pane.layer?.borderWidth = 1
+        pane.layer?.borderColor = SettingsStyle.border.cgColor
+        for view in [header, body] { view.widthAnchor.constraint(equalTo: pane.widthAnchor).isActive = true }
         return pane
     }
 
-    @objc private func settingsCategoryChanged() { updateSettingsLayout() }
-
     private func updateSettingsLayout() {
         guard !categoryPanes.isEmpty else { return }
-        let selected = max(0, min(2, categoryPicker.selectedSegment))
-        for (index, pane) in categoryPanes.enumerated() { pane.isHidden = index != selected }
-        categoryHeight?.constant = max(180, categoryPanes[selected].fittingSize.height)
-        contentHeight = max(440, stack.fittingSize.height + 52)
-        if let embeddedHeight { embeddedHeight.constant = contentHeight }
-        else { window?.setContentSize(NSSize(width: 600, height: contentHeight)) }
+        let width = root.bounds.width > 0 ? root.bounds.width : 1100
+        // Keep long translated labels and permission actions usable in each column.
+        let columns = width >= 1040 ? 3 : (width >= 760 ? 2 : 1)
+        actionBar.orientation = width < 1040 ? .vertical : .horizontal
+        actionBar.alignment = width < 1040 ? .trailing : .centerY
+        actionSpacer.isHidden = width < 1040
+        quickActions.orientation = width < 620 ? .vertical : .horizontal
+        quickActions.alignment = width < 620 ? .trailing : .centerY
+        guard columns != columnCount else { return }
+        columnCount = columns
+        for pane in categoryPanes { pane.removeFromSuperview() }
+        for row in categoryHost.arrangedSubviews { row.removeFromSuperview() }
+        for start in stride(from: 0, to: categoryPanes.count, by: columns) {
+            let panes = Array(categoryPanes[start..<min(start + columns, categoryPanes.count)])
+            let row = NSStackView(views: panes)
+            row.orientation = .horizontal; row.alignment = .top
+            row.distribution = .fillEqually; row.spacing = 16
+            // Keep the last card the same width when the overview wraps to two columns.
+            for _ in panes.count..<columns { row.addArrangedSubview(NSView()) }
+            categoryHost.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: categoryHost.widthAnchor).isActive = true
+        }
     }
 
     private func configureActions() {
         lowerSignButton.bezelStyle = .regularSquare
-        lowerSignButton.bezelColor = NSColor(calibratedRed: 0.18, green: 0.43, blue: 0.54, alpha: 1)
+        lowerSignButton.bezelColor = SettingsStyle.pine
         lowerSignButton.contentTintColor = .white
-        lowerSignButton.font = .systemFont(ofSize: 18, weight: .semibold)
+        lowerSignButton.font = .systemFont(ofSize: 13, weight: .semibold)
         lowerSignButton.image = NSImage(systemSymbolName: "square.and.arrow.down", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 36, weight: .medium))
+            .withSymbolConfiguration(.init(pointSize: 18, weight: .medium))
         lowerSignButton.imagePosition = .imageLeading
         lowerSignButton.imageScaling = .scaleNone
         lowerSignButton.target = self
@@ -406,6 +489,9 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
         skinPopup.menu?.delegate = self
         languagePopup.target = self
         languagePopup.action = #selector(languageChanged)
+        workbenchDisplayPicker.target = self
+        workbenchDisplayPicker.action = #selector(workbenchDisplayChanged)
+        workbenchDisplayPicker.setAccessibilityIdentifier("workbenchDisplayPicker")
         hideButton.bezelStyle = .rounded
         // 空格键：设置窗口在最前面时按一下就收起／显示。
         hideButton.keyEquivalent = " "
@@ -433,6 +519,21 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
         doneButton.keyEquivalent = "\r"
         doneButton.target = self
         doneButton.action = #selector(closePanel)
+        doneButton.setAccessibilityIdentifier("settingsDoneButton")
+        doneButton.bezelColor = SettingsStyle.pine
+        doneButton.contentTintColor = .white
+        for button in [hideButton, resetButton, demoButton, doneButton, quitButton, updateButton, loginItemsButton, browserChatButton] {
+            button.font = .systemFont(ofSize: 13, weight: .medium)
+            button.controlSize = .large
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 36).isActive = true
+            button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        for popup in [skinPopup, providerPopup, chatPopup, languagePopup] {
+            popup.font = .systemFont(ofSize: 14)
+            popup.controlSize = .large
+            popup.cell?.lineBreakMode = .byTruncatingTail
+        }
+        scaleSlider.setAccessibilityIdentifier("petScaleSlider")
 
         // 设置窗口会定时刷新状态；菜单展开时将刷新合并到关闭之后，避免菜单跟踪死锁。
         providerPopup.menu?.delegate = self
@@ -453,16 +554,11 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
 
     private func refreshLabels(language: UILanguage) {
         labelLanguage = language
-        for (index, name) in [tr("Appearance", "外观与显示"), tr("Chats & notices", "聊天与提醒"), tr("More", "更多设置")].enumerated() {
-            categoryPicker.setLabel(name, forSegment: index)
-        }
-
         window?.title = tr("Yukio Settings", "雪绪设置")
         brandLabel.stringValue = tr("YUKIO SETTINGS", "雪绪设置")
-        followingHeading.stringValue = tr("FOLLOWING", "跟随")
-        displayHeading.stringValue = tr("DISPLAY", "显示")
-        interfaceHeading.stringValue = tr("INTERFACE", "界面")
-        startupHeading.stringValue = tr("STARTUP", "启动")
+        followingHeading.stringValue = tr("Chats & notices", "聊天与提醒")
+        displayHeading.stringValue = tr("Appearance", "外观与显示")
+        interfaceHeading.stringValue = tr("General", "通用设置")
         startupTitle.stringValue = tr("Launch at login", "登录时自动启动")
         startupSwitch.setAccessibilityLabel(startupTitle.stringValue)
         startupSwitch.toolTip = tr("Open Yukio automatically when you log in to your Mac.", "登录 Mac 后自动打开雪绪。")
@@ -481,8 +577,14 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
         skinPopup.setAccessibilityLabel(skinTitle.stringValue)
         scaleTitle.stringValue = tr("Size", "大小")
         languageTitle.stringValue = tr("Language", "语言")
+        workbenchDisplayTitle.stringValue = tr("Workbench display", "工作台显示方式")
+        workbenchDisplayPicker.setAccessibilityLabel(workbenchDisplayTitle.stringValue)
+        for (control, title) in [(followSwitch as NSView, followTitle), (providerPopup, providerTitle), (chatPopup, chatTitle), (bubbleSwitch, bubbleTitle), (cardsSwitch, cardsTitle), (questionSwitch, questionTitle), (scaleSlider, scaleTitle), (languagePopup, languageTitle)] {
+            control.setAccessibilityLabel(title.stringValue)
+        }
         resetButton.title = tr("Reset position", "复位位置")
         updateTitle.stringValue = tr("Automatically check for updates", "自动检查新版本")
+        updateSwitch.setAccessibilityLabel(updateTitle.stringValue)
         updateSwitch.toolTip = tr("Check for new versions and remind me. Download and install only after I choose Install Update.", "自动检查并提醒；点击“安装更新”后才会下载和安装。")
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
         updateButton.title = tr("Check for updates…", "检查更新…") + " (" + version + ")"
@@ -492,40 +594,37 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
         lowerSignButton.toolTip = tr("Lower the current completion sign without opening the chat.", "放下当前完成牌，不打开聊天。")
         lowerSignButton.setAccessibilityLabel(lowerSignButton.title)
         browserChatButton.title = BrowserOpenChat.hasAccessibilityAccess
-            ? tr("Browser auto-lower: enabled · Permissions…", "浏览器自动放牌：已启用 · 权限…")
+            ? tr("Browser auto-lower: enabled…", "浏览器自动放牌：已启用…")
             : tr("Enable browser auto-lower…", "启用浏览器自动放牌…")
         browserChatButton.toolTip = tr("Allow Accessibility to recognize the chat you are viewing in a web page or extension.",
                                       "允许辅助功能访问，以识别网页或扩展中正在查看的聊天。")
 
 
-        for heading in [followingHeading, displayHeading, interfaceHeading, startupHeading] {
-            heading.font = .systemFont(ofSize: 11, weight: .semibold)
-            heading.textColor = NSColor(calibratedRed: 0.18, green: 0.40, blue: 0.30, alpha: 1)
+        for heading in [followingHeading, displayHeading, interfaceHeading] {
+            heading.font = .systemFont(ofSize: 17, weight: .semibold)
+            heading.textColor = SettingsStyle.pine
         }
     }
 
-    private func row(title: NSTextField, control: NSView, controlWidth: CGFloat? = nil) -> NSView {
-        title.font = .systemFont(ofSize: 13)
-        title.textColor = .labelColor
-        title.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
-        title.widthAnchor.constraint(equalToConstant: 200).isActive = true
-        if let controlWidth { control.widthAnchor.constraint(equalToConstant: controlWidth).isActive = true }
-        let row = NSStackView(views: [title, NSView(), control])
-        row.orientation = .horizontal
-        row.alignment = .centerY
+    private func row(title: NSTextField, control: NSView, stacked: Bool = false) -> NSView {
+        title.font = .systemFont(ofSize: 14)
+        title.textColor = SettingsStyle.ink
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        title.maximumNumberOfLines = 2
+        title.cell?.wraps = true
+        let row = NSStackView(views: stacked ? [title, control] : [title, NSView(), control])
+        row.orientation = stacked ? .vertical : .horizontal
+        row.alignment = stacked ? .leading : .centerY
         row.spacing = 8
+        row.setHuggingPriority(.required, for: .vertical)
         row.translatesAutoresizingMaskIntoConstraints = false
-        row.widthAnchor.constraint(equalToConstant: 508).isActive = true
-        row.heightAnchor.constraint(equalToConstant: 36).isActive = true
+        row.heightAnchor.constraint(greaterThanOrEqualToConstant: stacked ? 56 : 44).isActive = true
+        if stacked {
+            title.widthAnchor.constraint(equalTo: row.widthAnchor).isActive = true
+            control.widthAnchor.constraint(equalTo: row.widthAnchor).isActive = true
+            control.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
         return row
-    }
-
-    private func separator() -> NSBox {
-        let box = NSBox()
-        box.boxType = .separator
-        box.translatesAutoresizingMaskIntoConstraints = false
-        box.widthAnchor.constraint(equalToConstant: 508).isActive = true
-        return box
     }
 
     private func position(near anchor: NSRect) {
@@ -620,6 +719,12 @@ final class SettingsPanelController: NSWindowController, NSWindowDelegate, NSMen
     @objc private func languageChanged() {
         guard !updating else { return }
         onChange?(.language(UILanguage(code: languagePopup.selectedItem?.representedObject as? String)))
+    }
+
+    @objc private func workbenchDisplayChanged() {
+        let index = workbenchDisplayPicker.selectedSegment
+        guard !updating, WorkbenchDisplayMode.allCases.indices.contains(index) else { return }
+        onChange?(.workbenchDisplayMode(WorkbenchDisplayMode.allCases[index]))
     }
 
     @objc private func toggleHidden() { onChange?(.toggleHidden) }

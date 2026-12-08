@@ -2,6 +2,7 @@ import http.client
 import json
 import threading
 import unittest
+from contextlib import closing
 from explanation import ExplanationError,ExplanationService,encode,validate_output,schema_for,complete_response,concrete_title
 from project_context import ProjectContext
 from plain_language import plain_words
@@ -18,6 +19,22 @@ def with_titles(payload,items):
 
 
 class ReadingTests(unittest.TestCase):
+    def test_local_history_needs_no_model_grant_and_keeps_paging_and_scoped_detail(self):
+        self.add_turns(5)
+        entries=set(self.service.entries)
+        page=self.reading.history_local('codex',self.fx.key)
+        self.assertEqual(len(page['cards']),3);self.assertTrue(page['has_more'])
+        self.assertIsNone(page['token']);self.assertFalse(self.sent)
+        self.assertEqual(set(self.service.entries),entries)
+        for card in page['cards']:
+            self.assertIsNone(card['detail_token'])
+            self.assertEqual([p['part'] for p in card['local']],['request','work','outcome'])
+            refs={r['evidence_id'] for r in card['references']}
+            self.assertTrue(all(set(p['evidence_ids'])<=refs for p in card['local']))
+        older=self.reading.history_local('codex',self.fx.key,page['snapshot'],page['next_before'])
+        self.assertEqual(older['snapshot'],page['snapshot'])
+        self.assertFalse({c['start'] for c in page['cards']}&{c['start'] for c in older['cards']})
+
     def setUp(self):
         self.fx=test_glance.GlanceTests();self.fx.setUp();self.now=[0.];self.sent=[]
         def sender(cfg,payload):
@@ -114,7 +131,7 @@ class ReadingTests(unittest.TestCase):
         page=self.reading.history_page(self.grant)
         self.assertIn('较早文件里的明确要求',[c['title'] for c in page['cards']])
         import sqlite3
-        with sqlite3.connect(self.fx.db) as db:
+        with closing(sqlite3.connect(self.fx.db)) as db, db:
             db.execute("UPDATE events SET record=json_set(record,'$.agent_id','another-agent') WHERE json_extract(record,'$.source_id')<>?",(__import__('history_view').key_parts(self.fx.key)[0],))
         page=self.reading.history_page(self.grant)
         self.assertNotIn('较早文件里的明确要求',[c['title'] for c in page['cards']])
