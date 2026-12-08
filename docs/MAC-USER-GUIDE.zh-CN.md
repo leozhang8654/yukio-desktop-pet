@@ -1,6 +1,6 @@
 # Yukio · 让 AI 的工作看得见
 
-[English](MAC-USER-GUIDE.md) · [下载](https://github.com/leo-zhang-source/yukio-desktop-pet/releases/tag/v5.4-preview.4)
+[English](MAC-USER-GUIDE.md) · [下载](https://github.com/leozhang8654/yukio-desktop-pet/releases/tag/v5.4-preview.4)
 
 Yukio 是一款 Mac 桌面伙伴。它把 AI 编程助手的工作变成角色动作，用工作台解释进展，并在需要你回答时提醒你。
 

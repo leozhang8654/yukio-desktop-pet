@@ -1,6 +1,6 @@
 # Yukio · See your AI at work
 
-[简体中文](MAC-USER-GUIDE.zh-CN.md) · [Download](https://github.com/leo-zhang-source/yukio-desktop-pet/releases/tag/v5.4-preview.4)
+[简体中文](MAC-USER-GUIDE.zh-CN.md) · [Download](https://github.com/leozhang8654/yukio-desktop-pet/releases/tag/v5.4-preview.4)
 
 Yukio is a Mac desktop companion. It turns coding-agent activity into character animations, explains progress in a workbench, and alerts you when your input is needed.
 

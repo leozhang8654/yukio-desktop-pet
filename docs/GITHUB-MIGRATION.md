@@ -1,5 +1,15 @@
 # GitHub 账号迁移 / Account migration
 
+## 2026-12：迁回 leozhang8654
+
+主仓库已迁回 [leozhang8654/yukio-desktop-pet](https://github.com/leozhang8654/yukio-desktop-pet)，官网为 [Yukio](https://leozhang8654.github.io/yukio-website/)（短链接 <https://is.gd/yukioapp> 指向这里）。`leo-zhang-source` 上 10 月 31 日之后的提交已合入本仓库主分支，5.4 Preview 1–5 的发行与附件也已复制过来；README 与使用说明里的下载、反馈链接改指本仓库。
+
+`leo-zhang-source/yukio-desktop-pet` 继续保留：已安装的 5.4 预览版从那里的 `main/updates/preview.xml` 检查更新，`scripts/macos-release.json` 的更新源和发行仓库也仍指向那里。改用本仓库作为更新源，需要在下一次签名发行时一起切换并验证。下文 10 月 31 日的记录描述的是当时迁往 `leo-zhang-source` 的过程，保持原样。
+
+**English (December 2026):** the main repository is back under `leozhang8654`. Later work from `leo-zhang-source` is merged here and the 5.4 Preview 1–5 releases are copied over; reader-facing download and issue links now point here. The `leo-zhang-source` copy stays online because installed 5.4 previews read their update feed from it; moving the feed belongs to the next signed release.
+
+## 2026-10-31：迁往 leo-zhang-source
+
 2026-10-31。目标仓库为 [leo-zhang-source/yukio-desktop-pet](https://github.com/leo-zhang-source/yukio-desktop-pet)，官网为 [Yukio](https://leo-zhang-source.github.io/yukio-website/)。已在新账号恢复可核验的源码、分支、标签、文档和历史发行原件；迁移本身不是新 App 发布。
 
 本次完成 91 条正常分支／标签、29 条历史发行记录和 125 个原始附件的上传与核对，附件合计 5,713,977,679 字节。官网已更新至新账号源码和下载入口；Apple 芯片 5.3 ZIP／DMG、Intel 历史 0.4.6 DMG 均通过匿名完整下载与 SHA-256 校验，官网直下载包也与原件一致。未找到的两个旧附件及其他不可恢复内容见下文。
